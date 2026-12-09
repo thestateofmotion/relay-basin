@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101714">
+  <title>Relay Basin | Local multiplayer strategy</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='9' fill='%23d4ed87'/%3E%3Cpath d='M6 28 20 6l14 22h-7l-7-11-7 11zM16 31l4-7 4 7z' fill='%23151d15'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/atlas.js"></script>
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-mark" viewBox="0 0 40 40"><path d="M4 29 20 4l16 25h-8l-8-12-8 12zM15 33l5-8 5 8z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-project" viewBox="0 0 24 24"><path d="M3 4h18v12H3zM12 16v4m-5 1 5-3 5 3"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
+    <symbol id="i-map" viewBox="0 0 24 24"><path d="m3 5 6-2 6 3 6-2v14l-6 2-6-3-6 2zm6-2v14m6-11v14"/></symbol>
+    <symbol id="i-people" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2m1-15a3 3 0 0 1 0 6m2 3a5 5 0 0 1 3 5"/></symbol>
+    <symbol id="i-base" viewBox="0 0 24 24"><path d="M3 20h18M5 20V9l7-5 7 5v11m-9 0v-6h4v6"/></symbol>
+    <symbol id="i-relay" viewBox="0 0 24 24"><path d="m12 8 5 13H7zM6 4a8 8 0 0 0 0 10m12-10a8 8 0 0 1 0 10"/><circle cx="12" cy="7" r="2"/></symbol>
+    <symbol id="i-squad" viewBox="0 0 24 24"><path d="m3 12 4-5 4 5-4 5zm10 0 4-5 4 5-4 5z"/></symbol>
+    <symbol id="i-expand" viewBox="0 0 24 24"><path d="M9 3H3v6m12-6h6v6M3 15v6h6m6 0h6v-6"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="m7 4 13 8-13 8z"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="m14 2-10 12h7l-1 8 10-13h-7z"/></symbol>
+    <symbol id="i-ping" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5a10 10 0 0 0 0 14m14-14a10 10 0 0 1 0 14"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2 8a16 16 0 0 1 20 0M5 12a11 11 0 0 1 14 0m-10 4a5 5 0 0 1 6 0"/><circle cx="12" cy="20" r="1" fill="currentColor" stroke="none"/></symbol>
+  </svg>
+  <div class="shell">
+    <header class="masthead">
+      <div class="brand"><span class="brand-icon"><svg aria-hidden="true"><use href="#i-mark"/></svg></span><span>Relay Basin</span></div>
+      <span class="mast-divider"></span><span class="mast-tag mono">Real-time strategy</span>
+      <div class="header-actions"><span id="connection" class="connection mono"><i></i>Connecting</span><a href="/board" target="_blank" rel="noopener" class="head-action" id="project-link"><svg aria-hidden="true"><use href="#i-project"/></svg><span>Projector view</span></a><button class="head-action" type="button" id="fullscreen" aria-label="Toggle fullscreen" hidden><svg aria-hidden="true"><use href="#i-expand"/></svg><span>Fullscreen</span></button></div>
+    </header>
+    <main>
+      <div class="intro"><div><h1 id="page-title">Match lobby</h1><p id="page-desc">Upgrade your base and hold the relays. The first commander to 100 charge wins.</p></div><div class="telemetry" id="telemetry" hidden></div></div>
+      <div class="layout">
+        <section id="field-map" class="map-panel panel" aria-label="Tactical map">
+          <div class="panel-bar"><h2><svg aria-hidden="true"><use href="#i-map"/></svg>Basin overview</h2><div class="map-tools"><span id="map-status" class="status-tag"><i></i>Map preview</span><button id="map-zoom" class="map-zoom" type="button" aria-pressed="false" aria-controls="map-window" hidden>Zoom in</button></div></div>
+          <div id="map-window" class="map-window"><div class="map-frame"><canvas id="atlas" aria-label="Tactical map showing bases, relays and moving squads. Use the order controls to select locations."></canvas><div class="map-corners" aria-hidden="true"></div></div></div>
+          <p id="pan-hint" class="pan-hint" hidden>Swipe to explore. Tap a site to set your destination.</p>
+          <div class="map-foot"><div class="legend"><span><svg aria-hidden="true"><use href="#i-base"/></svg>Base</span><span><svg aria-hidden="true"><use href="#i-relay"/></svg>Relay</span><span><svg aria-hidden="true"><use href="#i-squad"/></svg>Squads</span></div><a href="#orders-card" id="back-to-orders" class="panel-link" hidden>Orders ↑</a><span id="map-scale" class="map-scale mono">Basin atlas</span></div>
+        </section>
+        <aside class="sidebar" aria-label="Game controls">
+          <section id="join-card" class="panel module">
+            <div class="card-overline"><span class="active-dot"></span>Player station</div><h2 id="join-title">Take command</h2>
+            <form id="join-form"><label for="callsign">Call sign</label><input id="callsign" name="callsign" placeholder="Your name" autocomplete="nickname" maxlength="18" required><button type="submit" class="primary wide" id="join-button">Join match<svg aria-hidden="true"><use href="#i-arrow"/></svg></button></form>
+            <div id="seat-status" hidden></div>
+          </section>
+          <section id="roster-card" class="panel module"><div class="split"><h2 class="card-title"><svg aria-hidden="true"><use href="#i-people"/></svg>Commanders</h2><span class="count mono" id="seat-count">0 / 8</span></div><div id="roster"></div><div id="host-lobby" hidden><button type="button" id="start" class="secondary wide"><svg aria-hidden="true"><use href="#i-play"/></svg>Start match</button><p id="start-hint" class="small"></p></div></section>
+          <section id="share-card" class="panel module" hidden><img class="qr" id="join-qr" alt="Scan to join on Wi-Fi" width="160" height="160"><h2 class="card-title"><svg aria-hidden="true"><use href="#i-wifi"/></svg>Join on your phone</h2><p class="small">Connect to the same Wi-Fi, then open</p><a id="join-url" class="join-address" href="/"></a></section>
+          <section id="orders-card" class="panel module" hidden>
+            <div class="split"><h2 class="card-title">Command route</h2><a class="panel-link" href="#field-map"><svg aria-hidden="true"><use href="#i-map"/></svg>View map</a></div>
+            <p class="small order-hint">Choose both ends here, or tap a map site to set To.</p>
+            <div class="route-cards">
+              <label class="endpoint" for="source"><span class="end-head"><span id="from-label">From</span><svg aria-hidden="true"><use href="#i-chevron"/></svg></span><canvas id="source-art" class="endpoint-art" width="192" height="84" aria-hidden="true"></canvas><strong id="source-name"></strong><span id="source-owner" class="endpoint-owner"></span><span id="source-strength" class="endpoint-strength"></span><select id="source" aria-labelledby="from-label" aria-describedby="source-owner source-strength"></select></label>
+              <label class="endpoint" for="target"><span class="end-head"><span id="to-label">To</span><svg aria-hidden="true"><use href="#i-chevron"/></svg></span><canvas id="target-art" class="endpoint-art" width="192" height="84" aria-hidden="true"></canvas><span id="no-target-art" class="no-target-art" aria-hidden="true"><svg><use href="#i-ping"/></svg></span><strong id="target-name"></strong><span id="target-owner" class="endpoint-owner"></span><span id="target-strength" class="endpoint-strength"></span><select id="target" aria-labelledby="to-label" aria-describedby="target-owner target-strength"></select></label>
+            </div>
+            <div class="tabs" role="tablist" aria-label="Command station"><button id="tab-orders" data-tab="orders" role="tab" aria-controls="orders-pane" aria-selected="true">Orders</button><button id="tab-upgrades" data-tab="upgrades" role="tab" aria-controls="upgrades-pane" aria-selected="false">Upgrades</button></div>
+            <div id="orders-pane" role="tabpanel" aria-labelledby="tab-orders">
+              <h2 class="card-title">Move squads</h2>
+              <div class="send-buttons"><button id="send-half" class="secondary">Send half</button><button id="send-all" class="primary">Send all</button></div>
+              <div id="strike-section" class="strike-section" hidden><div class="split"><h2 class="card-title">Missile strike</h2><span class="stat-pill" id="missile-power"></span></div><button id="missile" class="strike wide" aria-describedby="missile-hint"></button><p id="missile-hint" class="small"></p></div>
+              <button id="ping" class="text-button"><svg aria-hidden="true"><use href="#i-ping"/></svg>Ping on table</button>
+              <div class="train-section"><h2 class="card-title">Train at base</h2><button id="train" class="secondary wide"></button></div>
+            </div>
+            <div id="upgrades-pane" role="tabpanel" aria-labelledby="tab-upgrades" hidden><h2 class="card-title">Research &amp; defenses</h2><div id="upgrades"></div>
+              <div id="wall-card" class="upgrade wall-card" hidden><canvas id="wall-art" width="94" height="84" aria-hidden="true"></canvas><div><div class="split"><strong>Relay wall</strong></div><p class="small">Absorbs the first five points of incoming damage.</p></div><div class="upgrade-controls"><label for="fortify-site">Relay to fortify</label><select id="fortify-site"></select><p id="wall-hint" class="small"></p><button id="fortify" class="secondary wide" aria-describedby="wall-hint"></button></div></div>
+              <div id="turret-card" class="upgrade turret-card" hidden>
+                <canvas id="turret-art" width="94" height="84" aria-hidden="true"></canvas>
+                <div><strong>Relay turret</strong><p class="small">Tracks and fires on enemy squads approaching this relay.</p></div>
+                <div class="upgrade-controls"><label for="turret-site">Relay to arm</label><select id="turret-site"></select><p id="turret-hint" class="small"></p><button id="build-turret" class="secondary wide" aria-describedby="turret-hint">Build turret · 30 credits</button></div>
+                <section id="turret-research" class="turret-research" aria-labelledby="turret-research-title" hidden>
+                  <h3 id="turret-research-title">Turret research</h3><p id="turret-research-hint" class="small"></p>
+                  <div id="turret-choices" class="turret-choices">
+                    <button id="turret-range" class="turret-choice" type="button" data-turret-branch="range" aria-describedby="range-effect turret-research-hint">
+                      <canvas id="range-art" width="128" height="72" aria-hidden="true"></canvas><strong>Range</strong>
+                      <span id="range-effect"></span><span class="branch-cost"></span>
+                    </button>
+                    <button id="turret-rapid" class="turret-choice" type="button" data-turret-branch="rapid" aria-describedby="rapid-effect turret-research-hint">
+                      <canvas id="rapid-art" width="128" height="72" aria-hidden="true"></canvas><strong>Rapid fire</strong>
+                      <span id="rapid-effect"></span><span class="branch-cost"></span>
+                    </button>
+                  </div>
+                </section>
+              </div>
+            </div>
+          </section>
+          <section id="scores-card" class="panel module" hidden><div class="split"><h2 class="card-title"><svg aria-hidden="true"><use href="#i-bolt"/></svg>Relay charge</h2><span class="mono count">Goal 100</span></div><div id="scores"></div></section>
+          <section id="result" class="panel module" hidden><div class="card-overline"><span class="active-dot"></span>Final result</div><h2 id="winner"></h2><button id="reset" class="primary wide" hidden>Return to lobby<svg aria-hidden="true"><use href="#i-arrow"/></svg></button></section>
+        </aside>
+      </div>
+      <details id="guide" class="guide"><summary><span><svg aria-hidden="true"><use href="#i-relay"/></svg>Field manual</span><svg aria-hidden="true"><use href="#i-chevron"/></svg></summary><div class="guide-body"><div><h3>Build your squad</h3><p>Your home base earns credits. Spend them to train squads, or upgrade income and training to prepare for a longer match.</p></div><div><h3>Capture a relay</h3><p>Choose a base or relay you own as From, then choose a relay as To. Send more squads than its defenses can stop. Your route stays selected for another order.</p></div><div id="combat-guide" hidden><h3>Strike and fortify</h3><p>Fire a missile at an enemy or neutral relay to weaken it. Research increases its damage. Build a wall at a relay you own to absorb five damage from approaching squads or missiles. You can rebuild once the wall is gone.</p><p id="turret-guide" hidden>Each relay you own can mount one turret alongside its wall. The turret fires automatically on approaching enemy squads. Capturing the relay removes its turret.</p></div><div><h3>Hold the basin</h3><p>Only squads can capture a relay. Each relay you hold earns charge. Reach 100 first, or have the most charge when nine minutes run out.</p></div></div></details>
+    </main>
+    <div class="toast" id="notice" aria-live="polite" role="status" hidden></div>
+  </div>
+</body>
+</html>

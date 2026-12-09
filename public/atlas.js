@@ -1,0 +1,1117 @@
+/* The field atlas is drawn locally, so the projector and controllers share one map. */
+(() => {
+  'use strict';
+
+  const originalMap = { width:800, height:600 };
+  const TAU = Math.PI * 2;
+  const BRASS = '#dfc68e';
+  const hasKey = (object,key) => Object.prototype.hasOwnProperty.call(object,key);
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const noiseValues = new Uint8Array(256 * 256);
+  let seed = 482071;
+  function nextRandom() {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  }
+  for (let i = 0; i < noiseValues.length; i++) noiseValues[i] = nextRandom() * 256;
+
+  function noise(x, y) {
+    const a = Math.floor(x), b = Math.floor(y);
+    let u = x - a, v = y - b;
+    u *= u * (3 - 2 * u);
+    v *= v * (3 - 2 * v);
+    const top = (b & 255) << 8, bottom = ((b + 1) & 255) << 8;
+    return lerp(
+      lerp(noiseValues[top + (a & 255)], noiseValues[top + ((a + 1) & 255)], u),
+      lerp(noiseValues[bottom + (a & 255)], noiseValues[bottom + ((a + 1) & 255)], u), v
+    ) / 255;
+  }
+
+  function polygon(ctx, color, points) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(points[0], points[1]);
+    for (let i = 2; i < points.length; i += 2) ctx.lineTo(points[i], points[i + 1]);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function line(ctx, color, width, points) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.moveTo(points[0], points[1]);
+    for (let i = 2; i < points.length; i += 2) ctx.lineTo(points[i], points[i + 1]);
+    ctx.stroke();
+  }
+
+  function ellipse(ctx, color, x, y, rx, ry) {
+    ctx.beginPath();
+    ctx.ellipse(x, y, rx, ry, 0, 0, TAU);
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+
+  function tree(ctx, x, y, size) {
+    ctx.save();
+    ctx.translate(Math.round(x), Math.round(y));
+    ctx.scale(size, size);
+    polygon(ctx, 'rgba(12,34,36,.37)', [-3,0, 2,1, 9,-2, 4,-4]);
+    ctx.fillStyle = '#625e43';
+    ctx.fillRect(-1, -4, 2, 5);
+    polygon(ctx, '#2b5347', [-5,-3, -1,-12, 1,-15, 5,-4, 2,-3]);
+    polygon(ctx, '#456f56', [-5,-3, 0,-13, 0,-4]);
+    polygon(ctx, '#668463', [-4,-7, 0,-16, 1,-8]);
+    polygon(ctx, '#315c4d', [0,-15, 4,-7, 0,-8]);
+    ctx.restore();
+  }
+
+  function stone(ctx, x, y, s) {
+    ctx.save();
+    ctx.translate(Math.round(x), Math.round(y));
+    ctx.scale(s, s);
+    polygon(ctx, 'rgba(26,40,39,.40)', [-6,0, 1,2, 9,0, 6,-2]);
+    polygon(ctx, '#84907b', [-6,-1, -3,-5, 1,-7, 5,-4, 6,-1, 0,1]);
+    polygon(ctx, '#b3b29a', [-6,-1, -3,-5, 1,-7, 0,-3]);
+    polygon(ctx, '#626f62', [0,-3, 5,-4, 6,-1, 0,1]);
+    ctx.restore();
+  }
+
+  // Fixed coastal shelves continue past the playable area on wide or tall displays.
+  const shelves = [
+    [-125,116,132,65], [20,350,83,49], [155,277,70,46], [312,429,70,52],
+    [500,108,62,37], [640,237,66,36], [770,361,103,48], [925,116,110,70],
+    [889,530,112,75], [-115,556,98,60], [300,-54,85,55], [542,644,115,61],
+    [313,260,39,21], [540,395,35,23], [407,540,48,25], [590,280,33,19],
+  ];
+
+  function makeTerrain(nodes,world) {
+    const cell = world.width >= 1000 ? 3 : 2;
+    const left=-320, top=-140;
+    const cols=Math.ceil((world.width-2*left)/cell),rows=Math.ceil((world.height-2*top)/cell);
+    const width=cols*cell,height=rows*cell;
+    const field = new Float32Array(cols * rows);
+    const coast=shelves.map(([x,y,rx,ry])=>[x*world.width/800,y*world.height/600,rx,ry]);
+    if (world.width>=1000) {
+      for (const [x,y,rx,ry] of [[.13,.35,54,32],[.33,.88,65,34],[.75,.17,54,30],
+        [.57,.62,42,23],[.77,.80,76,45],[.46,.31,44,26],[.10,.67,37,20]]) {
+        coast.push([x*world.width,y*world.height,rx,ry]);
+      }
+    }
+    const centers=nodes.map(n=>({x:n.x*world.width,y:n.y*world.height}));
+    const mounds = coast.concat(nodes.map(n => [
+      n.x * world.width, n.y * world.height,
+      n.kind === 'base' ? 78 : 64, n.kind === 'base' ? 58 : 45,
+    ]));
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    const raster = document.createElement('canvas');
+    raster.width = cols;
+    raster.height = rows;
+    const pixelCtx = raster.getContext('2d');
+    const pixels = pixelCtx.createImageData(cols, rows);
+    for (let row = 0; row < rows; row++) {
+      const y = top + row * cell;
+      for (let col = 0; col < cols; col++) {
+        const x = left + col * cell, idx = row * cols + col;
+        const warpX = 41 * (noise(x / 56, y / 48) - 0.5);
+        const warpY = 34 * (noise(x / 57 + 77, y / 37) - 0.5);
+        let shelf = 0;
+        for (const m of mounds) {
+          const dx = (x + warpX - m[0]) / m[2], dy = (y + warpY - m[1]) / m[3];
+          const d = 1 - (dx * dx + dy * dy);
+          if (d > shelf) shelf = d;
+        }
+        const coastalRelief = .55 + Math.min(1,shelf*2)*.65;
+        field[idx] = shelf * .91 - .32 + coastalRelief * (
+          .33 * (noise(x / 103, y / 48 + 28) - .5) +
+          .24 * (noise(x / 28 + 6, y / 19) - .5) +
+          .075 * (noise(x / 6, y / 7) - .5));
+      }
+    }
+    const deep = [16, 42, 52], sea = [35, 76, 80], shallow = [68, 110, 104];
+    const foam = [145, 164, 139], beach = [153, 149, 111], meadow = [107, 128, 88];
+    const upland = [117, 128, 93], summit = [146, 145, 114];
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < cols; col++) {
+        const idx = row * cols + col, h = field[idx];
+        const west = col ? field[idx - 1] : h;
+        const north = row ? field[idx - cols] : h;
+        const jitter = noiseValues[((row & 255) << 8) + (col & 255)] / 255;
+        let low, high, blend, shade;
+        if (h < -.045) {
+          low = h < -.20 ? deep : sea;
+          high = h < -.20 ? sea : shallow;
+          blend = h < -.20 ? (h + .52) / .32 : (h + .20) / .155;
+          const depthLine = Math.floor(h * 24) !== Math.floor(north * 24);
+          shade = (jitter - .5) * 3 + (depthLine && h > -.29 ? 5 : 0);
+        } else if (h < .065) {
+          low = h < -.02 ? shallow : (h < .014 ? foam : beach);
+          high = h < -.02 ? foam : (h < .014 ? beach : meadow);
+          blend = h < -.02 ? (h + .045) / .025 : (h < .014 ? (h + .02) / .034 : (h - .014) / .051);
+          shade = (jitter - .5) * 9;
+        } else {
+          low = h < .40 ? meadow : upland;
+          high = h < .40 ? upland : summit;
+          blend = h < .40 ? (h - .065) / .335 : (h - .40) / .32;
+          const slope = (h - west) * 180 + (h - north) * 260;
+          const contour = Math.floor(h * 12) !== Math.floor(north * 12) ? -7 : 0;
+          shade = clamp(slope, -29, 31) + (jitter - .5) * 12 + contour;
+        }
+        blend = clamp(blend, 0, 1);
+        const pi = idx * 4;
+        for (let ch = 0; ch < 3; ch++) pixels.data[pi + ch] = lerp(low[ch], high[ch], blend) + shade;
+        pixels.data[pi + 3] = 255;
+      }
+    }
+    pixelCtx.putImageData(pixels, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(raster, 0, 0, width, height);
+    ctx.translate(-left, -top);
+    // A stable field of scattered spruces, rock spurs and water ripples.
+    seed = 390861;
+    const scenery = [];
+    for (let i = 0; i < 11500; i++) {
+      const x = left + nextRandom() * width, y = top + nextRandom() * height;
+      const idx = Math.floor((y - top) / cell) * cols + Math.floor((x - left) / cell);
+      const h = field[idx], p = nextRandom();
+      if (h < -.10 && p < .16) {
+        const sw = 2 + p * 52;
+        line(ctx, 'rgba(151,192,173,.14)', .8, [x-sw,y, x-2,y-1, x+sw,y-1]);
+      }
+      if (h < .09 || centers.some(n => Math.abs(n.x-x) < 32 && Math.abs(n.y-y) < 21)) continue;
+      const grove = noise(x / 43 + 93, y / 39);
+      if (grove > .50 && p < .78) scenery.push({ x, y, s: .46 + p * .72, tree: true });
+      else if (grove < .39 && p < .35) scenery.push({ x, y, s: .47 + p * 1.45, tree: false });
+    }
+    scenery.sort((a,b) => a.y - b.y);
+    for (const item of scenery) (item.tree ? tree : stone)(ctx, item.x, item.y, item.s);
+    for (let x = -280; x < left + width; x += 48) {
+      for (let y = -120; y < top + height; y += 48) {
+        line(ctx, 'rgba(209,214,180,.20)', .8, [x-2.7,y, x+2.7,y]);
+        line(ctx, 'rgba(209,214,180,.20)', .8, [x,y-2.7, x,y+2.7]);
+      }
+    }
+    return { canvas,left,top };
+  }
+
+  // Isometric workshops have lit roof ridges, shadow walls, vents and faction panels.
+  function workshop(ctx, x, y, length, depth, height, color) {
+    ctx.save();
+    ctx.translate(x, y);
+    const d = depth * .48, l = length * .48, h = height;
+    polygon(ctx, '#273b39', [0,0, length,-l, length,-l-h, 0,-h]);
+    polygon(ctx, '#535e53', [-depth,-d, 0,0, 0,-h, -depth,-h-d]);
+    polygon(ctx, '#b6b293', [-depth,-d-h, length-depth,-d-l-h, length,-l-h, 0,-h]);
+    polygon(ctx, '#83907d', [-depth+2,-d-h, length-depth,-d-l-h+1, length-2,-l-h, 0,-h-2]);
+    polygon(ctx, color, [-depth+3,-d-h-.2, length-depth,-d-l-h+1, length-depth+3,-d-l-h+2, -depth+6,-d-h+1]);
+    for (let k = 3; k < length - 1; k += 4) {
+      line(ctx, '#727c6c', .75, [k-depth,-d-k*.48-h, k,-k*.48-h]);
+      line(ctx, '#9caa92', .8, [k,-k*.48-2, k,-k*.48-h+1]);
+    }
+    polygon(ctx, '#243c3b', [-depth+2,-d+1, -3,-1, -3,-h+2, -depth+2,-h-d+3]);
+    line(ctx, '#5f7064', .8, [-depth+3,-d-h*.45, -3,-1-h*.45]);
+    line(ctx, '#d7c193', .9, [-depth,-d-h, 0,-h, length,-l-h]);
+    ctx.restore();
+  }
+
+  function flag(ctx, x, y, color) {
+    line(ctx, '#d9d0a2', 1.2, [x,y, x,y-15]);
+    polygon(ctx, color, [x+1,y-15, x+11,y-13, x+8,y-10, x+1,y-11]);
+  }
+
+  function headquarters(ctx, color) {
+    ellipse(ctx, 'rgba(10,24,24,.30)', 5, 3, 32, 10);
+    polygon(ctx, '#425349', [-32,1, -5,-14, 27,-1, 27,3, -1,17, -32,5]);
+    polygon(ctx, '#9d9e7f', [-32,1, -5,-13, 27,0, -1,14]);
+    polygon(ctx, '#78846d', [-29,1, -5,-11, 24,0, -1,12]);
+    workshop(ctx, -10, 0, 14, 9, 8, color);
+    workshop(ctx, 8, 4, 15, 11, 11, color);
+    workshop(ctx, -7, 8, 8, 7, 5, '#c5a278');
+    // Glass lookout over the command hall.
+    polygon(ctx, '#2c4039', [-7,-14, -1,-11, 7,-15, 7,-27, -1,-23, -7,-26]);
+    polygon(ctx, '#94ceb2', [-7,-23, -1,-20, -1,-16, -7,-19]);
+    polygon(ctx, '#4b8a80', [-1,-20, 7,-24, 7,-20, -1,-16]);
+    polygon(ctx, '#d5ceb0', [-9,-26, 1,-31, 9,-27, -1,-22]);
+    polygon(ctx, '#50867c', [-7,-26, 1,-30, 7,-27, -1,-23]);
+    line(ctx, '#ded9b0', 1.2, [2,-28, 2,-36]);
+    ellipse(ctx, '#ffc783', 2,-36, 1.5,1.5);
+    flag(ctx, -19, -2, color);
+    line(ctx, color, 2, [-25,6, -15,10]);
+  }
+
+  function foundation(ctx, color) {
+    ellipse(ctx, 'rgba(9,26,24,.4)', 5,4, 26,9);
+    polygon(ctx, '#45554c', [-26,1, -2,-11, 24,0, 24,3, 0,15, -26,4]);
+    polygon(ctx, '#aaa788', [-26,1, -2,-11, 24,0, 0,12]);
+    polygon(ctx, '#798579', [-22,1, -2,-9, 20,0, 0,10]);
+    line(ctx,color,2,[-21,4, -10,9]);
+  }
+
+  function beacon(ctx,x,y,height) {
+    ctx.save();
+    ctx.translate(x,y);
+    polygon(ctx,'#4c5049',[-4,0, -2,-height+4, 1,-height, 5,-1, 0,2]);
+    polygon(ctx,'#cfb880',[-4,0, -2,-height+4, 0,-height, 0,2]);
+    line(ctx,'#f7e6b1',1,[-3,-2, -1,-height+4]);
+    polygon(ctx,'#9b7747',[-4,-height+3, 0,-height+5, 4,-height+3, 3,-height-1, -2,-height-1]);
+    polygon(ctx,'#ffeeb6',[-2,-height+1, -1,-height-5, 1,-height-6, 2,-height+1, 0,-height+2]);
+    ctx.restore();
+  }
+
+  function crownRelay(ctx,color) {
+    foundation(ctx,color);
+    // Three gold points and a suspended brass gallery give Crown its skyline.
+    beacon(ctx,-11,-1,22);
+    beacon(ctx,12,0,26);
+    line(ctx,'#715e44',2.4,[-11,-17, -2,-12, 12,-20]);
+    line(ctx,'#edd298',1.2,[-11,-19, -2,-14, 12,-22]);
+    workshop(ctx,0,6,12,12,7,color);
+    beacon(ctx,0,1,34);
+    polygon(ctx,'#f1d28f',[-7,-18, -2,-20, 6,-17, 0,-14]);
+    polygon(ctx,'#876f50',[-7,-18, 0,-14, 6,-17, 6,-14, 0,-11, -7,-15]);
+    ctx.fillStyle = '#fff1bd'; ctx.fillRect(-2,-7,3,3);
+  }
+
+  function stack(ctx,x,y,width,height,glowing) {
+    ctx.save(); ctx.translate(x,y);
+    const r=width/2;
+    polygon(ctx,'#55483f',[-r,0, -r+1,-height, r-1,-height, r,0, 0,2]);
+    polygon(ctx,'#ab7660',[-r,0, -r+1,-height, 0,-height, 0,2]);
+    for (const f of [.28,.72]) {
+      polygon(ctx,'#373f3b',[-r,-height*f, 0,-height*f+1.6, r,-height*f, r,-height*f-2, 0,-height*f-1, -r,-height*f-2]);
+    }
+    ellipse(ctx,'#c69b72',0,-height,r,2);
+    ellipse(ctx,glowing ? '#ff864b' : '#454a44',0,-height,r*.68,1);
+    ctx.restore();
+  }
+
+  function emberRelay(ctx,color) {
+    foundation(ctx,color);
+    stack(ctx,-11,-4,8,20,false);
+    stack(ctx,6,-6,10,27,true);
+    workshop(ctx,-3,4,17,12,10,'#d47b52');
+    polygon(ctx,'#954b36',[-17,-12, -8,-23, 5,-26, 11,-18, -2,-10]);
+    polygon(ctx,'#cb7950',[-17,-12, -8,-23, -3,-15, -2,-10]);
+    line(ctx,'#fbb56e',1,[-8,-23, 5,-26, 11,-18]);
+    polygon(ctx,'#552e28',[-14,-3, -14,-10, -10,-12, -6,-8, -6,1]);
+    polygon(ctx,'#f78c49',[-13,-3, -13,-8, -10,-10, -7,-7, -7,0]);
+    polygon(ctx,'#ffe9a0',[-12,-3, -11,-6, -9,-5, -8,-1]);
+    for (const x of [-12,-9]) line(ctx,'#81503c',.8,[x,-9, x,-1]);
+    workshop(ctx,10,4,7,5,4,color);
+  }
+
+  function tideRelay(ctx,color) {
+    foundation(ctx,color);
+    workshop(ctx,3,4,14,12,6,'#6bafa4');
+    polygon(ctx,'#4d6e6a',[-10,1, -7,-19, -1,-18, 3,3, -3,4]);
+    polygon(ctx,'#b7ccb3',[-10,1, -7,-19, -5,-19, -6,2]);
+    ctx.save(); ctx.translate(-3,-21); ctx.rotate(-.47);
+    ctx.beginPath();ctx.moveTo(-17,0);ctx.bezierCurveTo(-15,10, 10,16, 17,0);
+    ctx.fillStyle='#759892';ctx.fill();
+    ellipse(ctx,'#d6e1c8',0,0,18,6);
+    ellipse(ctx,'#88bbb1',0,-.1,15.8,4.6);
+    ellipse(ctx,'#628e89',1,1,11,2.5);
+    line(ctx,'#e8efce',1.35,[-14,0, 1,-12, 12,0]);
+    ellipse(ctx,'#d2e4c0',1,-12,2,1.5);
+    ctx.restore();
+    for (const x of [13,17]) line(ctx,'#9cc6b5',1.4,[x,0, x,-11]);
+    line(ctx,color,2,[12,-10,18,-13]);
+  }
+
+  function galeRelay(ctx,color) {
+    foundation(ctx,color);
+    workshop(ctx,6,4,10,9,6,'#a8bbca');
+    polygon(ctx,'#788f9b',[-7,2,-4,-25,-1,-28,1,2,-2,4]);
+    line(ctx,'#daebdb',1.5,[-5,1,-3,-27]);
+    ctx.save();ctx.translate(-3,-26);
+    for (let i=0;i<3;i++) {
+      ctx.rotate(TAU/3);
+      polygon(ctx,'#607883',[-2,0,-4,-7,-2,-17,1,-21,2,-6,2,-1]);
+      polygon(ctx,'#e1e9d9',[-2,0,-4,-7,-2,-17,1,-21,-.3,-7]);
+      line(ctx,'#8ac6c3',1,[-3,-13,.7,-16]);
+    }
+    ellipse(ctx,'#4f6e74',0,0,4,3);
+    ellipse(ctx,'#f2d29d',-.8,-.8,2.4,1.8);
+    ctx.restore();
+    line(ctx,'#e1d4ad',1.2,[14,0,14,-17]);
+    polygon(ctx,'#d5a67b',[14,-16,23,-14,26,-11,17,-12]);
+  }
+
+  function quarryRelay(ctx,color) {
+    foundation(ctx,color);
+    polygon(ctx,'#4b4940',[-19,1,-4,-6,13,0,-1,7]);
+    polygon(ctx,'#a98160',[-16,1,-4,-4,10,0,-1,5]);
+    polygon(ctx,'#625c54',[-11,1,-3,-2,5,1,-1,4]);
+    // Mineral veins cut through terraced ochre rock at the gantry's feet.
+    for(const [x,y,h] of [[-14,2,8],[-9,3,12],[-4,4,6]]) {
+      polygon(ctx,'#886785',[x-3,y,x-3,y-h+2,x,y-h-2,x+3,y-h+1,x+2,y-1]);
+      polygon(ctx,'#d1a6b8',[x-3,y-h+2,x,y-h-2,x,y-1,x-3,y]);
+    }
+    workshop(ctx,10,1,9,7,7,color);
+    line(ctx,'#685b45',4,[10,-5,10,-27,-11,-21]);
+    line(ctx,'#e3b66c',2.2,[8,-5,8,-29,-12,-23,8,-18]);
+    line(ctx,'#faf0bb',1,[7,-27,2,-22,-3,-24,-8,-21]);
+    line(ctx,'#c1b99d',1,[-10,-22,-10,-12]);
+    polygon(ctx,'#72634d',[-14,-12,-6,-12,-8,-7,-12,-7]);
+    line(ctx,'#e7b875',1.2,[-14,-12,-6,-12]);
+  }
+
+  const relayKinds = { crown:crownRelay, ember:emberRelay, tide:tideRelay, gale:galeRelay, quarry:quarryRelay };
+  const relayTips = { crown:[0,-38],ember:[6,-33],tide:[-7,-33],gale:[-3,-26],quarry:[8,-29] };
+  function relayKind(node) {
+    if (hasKey(relayKinds,node.id)) return node.id;
+    if (node.id === 'r2') return 'tide';
+    if (node.id === 'r3') return 'ember';
+    return 'crown';
+  }
+
+  function wallRun(ctx,x1,y1,x2,y2,height,color) {
+    const dx=x2-x1,dy=y2-y1;
+    const left=dx>0 ? '#637675' : '#465e60';
+    polygon(ctx,left,[x1,y1, x2,y2, x2,y2-height, x1,y1-height]);
+    polygon(ctx,'#adc0a6',[x1,y1-height, x1+2,y1-height-2.3, x2+2,y2-height-2.3, x2,y2-height]);
+    line(ctx,'#d4d3b5',.7,[x1,y1-height, x2,y2-height]);
+    for (let i=0;i<4;i++) {
+      const x=x1+dx*i/4,y=y1+dy*i/4;
+      line(ctx,'#384b4b',1,[x,y,x,y-height+1]);
+      line(ctx,i%2 ? '#bbc0a0' : color,1.4,[x+dx*.05,y+dy*.05-height+2, x+dx*.15,y+dy*.15-height+2]);
+    }
+  }
+
+  function bastion(ctx,x,y,height,color) {
+    workshop(ctx,x,y,5,5,height,color);
+    ctx.fillStyle='#d5d9b4';ctx.fillRect(x-.7,y-height-4,1.5,2);
+  }
+
+  function fortifications(ctx,color,wall,front) {
+    const h=3+Math.min(wall,5)*.68;
+    if (front) {
+      wallRun(ctx,-22,1, -3,11,h,color);
+      wallRun(ctx,4,10, 24,0,h,color);
+      bastion(ctx,-2,12,h+2,color);
+      bastion(ctx,6,10,h+2,color);
+      bastion(ctx,24,1,h+2,color);
+    } else {
+      wallRun(ctx,-23,1, -3,-9,h,color);
+      wallRun(ctx,-3,-9, 23,0,h,color);
+      bastion(ctx,-22,1,h+2,color);
+      bastion(ctx,-3,-8,h+2,color);
+    }
+  }
+
+  const turretOffset={x:29,y:3};
+  const standardPort={x:22,y:0},rangePort={x:38,y:0};
+  const rapidPorts=[{x:18,y:-5.5},{x:18,y:5.5}];
+
+  function scanner(ctx) {
+    line(ctx,'#34464a',3.5,[-8,2,-9,-15]);
+    line(ctx,'#d4d6ad',1.2,[-10,1,-10,-15]);
+    ctx.save();ctx.translate(-10,-16);ctx.rotate(-.47);
+    ctx.beginPath();ctx.moveTo(-7.5,0);ctx.quadraticCurveTo(-2,10,7.5,0);
+    ctx.fillStyle='#58787b';ctx.fill();
+    ellipse(ctx,'#b5d3ca',0,0,8.5,3.2);
+    ellipse(ctx,'#70969c',0,0,6.4,1.9);
+    line(ctx,'#e0e4c4',1,[-5,0,0,-5.5,4,0]);
+    ellipse(ctx,'#eff8bd',0,-5.4,1.25,1);
+    ctx.restore();
+  }
+
+  function rangeBarrel(ctx,color) {
+    // A single slender emitter, with an exposed bright spine past the thicker breech.
+    polygon(ctx,'#2b4049',[1,-4,12,-4.5,16,-2.6,33,-2.3,38,-1.3,38,1.6,33,2.6,16,2.7,12,4.2,1,4]);
+    polygon(ctx,'#99b7b4',[1,-3.5,12,-3.8,16,-1.8,34,-1.6,37,-.6,15,-.2,11,-1,1,-.6]);
+    polygon(ctx,'#4e7278',[1,1.2,13,1,17,.8,34,.4,35,1.9,14,2.4,10,3.1,1,3.4]);
+    polygon(ctx,'#bac4a3',[10,-4.9,14,-4,15,-2,12,-2.3,10,-3]);
+    polygon(ctx,'#ced5b1',[27,-3.4,32,-3.1,33,-1.9,27,-2.1]);
+    line(ctx,color,1.4,[2,-2.5,8,-2.9]);
+    line(ctx,'#d2f6de',1.6,[rangePort.x-1,-1.6,rangePort.x-1,1.7]);
+  }
+
+  function rapidBarrels(ctx,color) {
+    // Individual breeches and an open slot separate the two short emitters at phone scale.
+    for(const port of rapidPorts) {
+      ctx.save();ctx.translate(0,port.y);
+      polygon(ctx,'#2c3a42',[-12,-2,-9,-4.2,-2,-4.7,3,-3.4,14,-3.2,18,-2,18,2,14,3.2,2,3.3,-2,4.4,-9,4.2,-12,2]);
+      polygon(ctx,'#9a9e8f',[-12,-2,-9,-4,-2,-4.3,3,-2.4,0,-.8,-9,-.5]);
+      polygon(ctx,'#6b706d',[-8,.9,-1,.4,3,-.6,3,2.7,-2,3.6,-8,3.2]);
+      polygon(ctx,'#b6bba7',[2,-2.3,14,-2.3,17,-1.2,17,0,2,.4]);
+      polygon(ctx,'#677c80',[2,.7,17,.1,17,1.5,13,2.4,2,2.5]);
+      line(ctx,'#d7b781',1.4,[10,-2.4,10,2.4]);
+      line(ctx,color,2,[-8,-2.3,-3,-2.6]);
+      line(ctx,'#c0f1d7',1.7,[port.x-1,-2,port.x-1,1.9]);
+      ctx.restore();
+    }
+  }
+
+  function standardBarrel(ctx) {
+    polygon(ctx,'#293a41',[1,-3,17,-3.8,22,-2,22,2,17,3.7,1,3]);
+    polygon(ctx,'#c5d1b9',[2,-2.5,17,-3,17,-1,2,0]);
+    polygon(ctx,'#687d77',[2,.2,17,-.8,17,2,2,2.3]);
+    polygon(ctx,'#6c8184',[15,-4,20,-4,22,-2,22,2,16,3.6,14,2]);
+    line(ctx,'#c7fbde',1.8,[standardPort.x-1,-2.3,standardPort.x-1,2.1]);
+  }
+
+  function emplacement(ctx,color,angle,upgrade) {
+    // A separate octagonal plinth and swiveling barrel keep the upgrade legible in silhouette.
+    ellipse(ctx,'rgba(13,30,29,.42)',2,5,15,5);
+    polygon(ctx,'#354853',[-13,1,-8,-5,4,-7,13,-2,13,4,5,8,-6,8,-13,5]);
+    polygon(ctx,'#98a99a',[-13,1,-8,-5,4,-7,13,-2,7,2,-6,4]);
+    line(ctx,color,1.9,[-10,5,-5,7,2,7]);
+    line(ctx,'#d4d7b6',1.1,[6,5,11,2]);
+    ellipse(ctx,'#b2eed0',-8,2,1.4,1);
+    ellipse(ctx,'#b2eed0',7,1,1.4,1);
+    if(upgrade==='range') scanner(ctx);
+    ellipse(ctx,'#3a4e55',0,1,8.5,5);
+    ctx.save();ctx.rotate(angle);
+    polygon(ctx,'#26383d',[-8,-6,1,-7,5,-4,5,4,1,6,-7,6,-10,2,-10,-2]);
+    polygon(ctx,'#8d9a8a',[-8,-5,1,-6,6,-3,2,1,-7,1,-10,-1]);
+    line(ctx,color,2.1,[-7,-4,-2,-4]);
+    line(ctx,'#e7d7a4',1,[-7,-1,0,-1]);
+    if(upgrade==='rapid') rapidBarrels(ctx,color);
+    else if(upgrade==='range') rangeBarrel(ctx,color);
+    else standardBarrel(ctx);
+    ellipse(ctx,'#d7c591',-3,-2,1.8,1.5);
+    ctx.restore();
+  }
+
+  function economyYard(ctx,color,level) {
+    foundation(ctx,color);
+    // Gold roof and gantry over stacks of freshly minted supply crates.
+    workshop(ctx,6,0,11,10,10,'#eabf68');
+    line(ctx,'#665c40',4,[-15,2, -15,-28, 7,-22]);
+    line(ctx,'#e6be6b',2,[-16,1, -16,-29, 7,-23, -15,-19]);
+    line(ctx,'#f0d193',1,[-15,-27, -11,-21, -7,-25, -4,-23]);
+    line(ctx,'#555e51',1,[5,-23,5,-13, 2,-12]);
+    const crates=[[-4,5],[4,8],[12,5]];
+    if (level>0) crates.push([4,5]);
+    for (const [x,y] of crates) {
+      polygon(ctx,'#a86e3e',[x-4,y-2,x,y,x+5,y-2,x+5,y-7,x,y-5,x-4,y-7]);
+      polygon(ctx,'#e8bb70',[x-4,y-7,x+1,y-9,x+5,y-7,x,y-5]);
+      line(ctx,'#efcd8b',.8,[x-2,y-6, x-2,y-2]);
+    }
+  }
+
+  function trainingYard(ctx,color,level) {
+    foundation(ctx,color);
+    workshop(ctx,-4,-2,16,14,8,'#98b994');
+    // A field tent with a ridgeline and a cutaway entrance.
+    polygon(ctx,'#99ad88',[-19,-13, -9,-25, 10,-20, -1,-8]);
+    polygon(ctx,'#68876d',[-9,-25, 0,-17, 8,-10, 10,-20]);
+    line(ctx,'#cdd4a5',1,[-19,-13, -9,-25, 10,-20]);
+    polygon(ctx,'#2c5049',[-17,-4, -12,-12, -9,-2]);
+    flag(ctx,13,-1,color);
+    const crew=[[-7,5],[1,9],[6,4],[13,7]];
+    if(level>1) crew.push([18,4]);
+    for (const [x,y] of crew) {
+      line(ctx,'#3f4541',2,[x-1,y+1, x,y-4, x+2,y]);
+      polygon(ctx,'#638c81',[x-2,y-6, x+2,y-6, x+3,y-2, x-2,y-3]);
+      ellipse(ctx,'#c8b48c',x+.25,y-7.2,1.6,2);
+      ellipse(ctx,'#c0d4a7',x+.2,y-8,2.2,1.4);
+    }
+  }
+
+  function missileLab(ctx,color) {
+    foundation(ctx,color);
+    workshop(ctx,5,2,11,10,8,'#afa3c2');
+    // Faceted survey rocket in a violet gantry.
+    line(ctx,'#515269',3,[-10,2, -10,-26, 1,-30]);
+    line(ctx,'#b8b2d1',1.3,[-12,2, -12,-28, 1,-32, -10,-22, -8,-12, -12,-6]);
+    polygon(ctx,'#786283',[-4,-4, -3,-24, 2,-38, 7,-26, 6,-4, 3,0]);
+    polygon(ctx,'#e9dce6',[-3,-24, 2,-38, 2,-9, -4,-4]);
+    polygon(ctx,'#b9adcf',[2,-38, 7,-26, 6,-4, 2,-9]);
+    polygon(ctx,'#6f668b',[-3,-11, -9,-4, -9,0, -3,-3]);
+    polygon(ctx,'#a78db9',[5,-12, 10,-7, 12,-1, 5,-4]);
+    line(ctx,'#dbb4e6',2,[-3,-18, 2,-15, 6,-18]);
+    ellipse(ctx,'#835baf',1,-22,2.1,3);
+    ellipse(ctx,'#e5d5ff',.5,-22.9,1.1,1.6);
+    line(ctx,color,2,[9,1, 15,-2]);
+  }
+
+  const thumbColors={
+    base:['#293d3b','#718d78'],crown:['#302f29','#af9159'],ember:['#402f2b','#bc724b'],
+    tide:['#1e353d','#6aada9'],economy:['#36392c','#aa955c'],training:['#273a32','#87a788'],
+    missiles:['#312f42','#927eaa'],wall:['#2b363a','#849d9c'],turret:['#233839','#6bafaa'],
+    gale:['#2a363f','#88abbc'],quarry:['#39302e','#b18b79'],
+  };
+  const thumbCache=new WeakMap();
+  function drawThumbnail(canvas,{kind='base',ownerColor=BRASS,level=0,wall=0,turret=false,turretUpgrade=null}={}) {
+    if (!canvas || typeof canvas.getContext !== 'function') return;
+    if (!hasKey(thumbColors,kind)) kind='base';
+    const dpr=canvas.clientWidth && canvas.clientHeight ? Math.min(window.devicePixelRatio||1,2) : 1;
+    const prev=thumbCache.get(canvas);
+    const w=canvas.clientWidth || prev?.w || canvas.width || 80;
+    const h=canvas.clientHeight || prev?.h || canvas.height || 62;
+    const key=[kind,ownerColor,level,wall,turret,turretUpgrade,w,h,dpr].join('|');
+    if (prev?.key === key && canvas.width===prev.bitmapWidth && canvas.height===prev.bitmapHeight) return;
+    const ctx=canvas.getContext('2d');
+    if (!ctx) return;
+    canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);
+    // Unstyled canvases use their bitmap as their layout size. Preserve that size.
+    if (canvas.clientWidth && Math.abs(canvas.clientWidth-w)>1) canvas.width=w;
+    if (canvas.clientHeight && Math.abs(canvas.clientHeight-h)>1) canvas.height=h;
+    const [dark,accent]=thumbColors[kind];
+    ctx.setTransform(canvas.width/w,0,0,canvas.height/h,0,0);
+    ctx.fillStyle=dark;ctx.fillRect(0,0,w,h);
+    const glow=ctx.createRadialGradient(w*.34,h*.28,0,w*.34,h*.28,Math.max(w*.75,h));
+    glow.addColorStop(0,accent);glow.addColorStop(1,dark);
+    ctx.globalAlpha=.48;ctx.fillStyle=glow;ctx.fillRect(0,0,w,h);ctx.globalAlpha=1;
+    const s=Math.min(w/70,h/63);
+    ctx.translate(w/2,h/2+11*s);ctx.scale(s,s);
+    for (let i=-42;i<=48;i+=8) {
+      line(ctx,'rgba(223,232,200,.07)',.65,[-52,i, 52,i-42]);
+      line(ctx,'rgba(223,232,200,.05)',.65,[-52,i-42, 52,i]);
+    }
+    ellipse(ctx,'rgba(6,16,19,.38)',2,6,29,9);
+    const color=ownerColor || BRASS;
+    if (hasKey(relayKinds,kind)) {
+      if(turret) {
+        const hasLongBarrel=turretUpgrade==='range';
+        ctx.translate(hasLongBarrel ? -8 : -5,0);
+        const fit=hasLongBarrel ? .76 : .84;
+        ctx.scale(fit,fit);
+      }
+      if(wall>0)fortifications(ctx,color,wall,false);
+      relayKinds[kind](ctx,color);
+      if(wall>0)fortifications(ctx,color,wall,true);
+      if(turret) {
+        ctx.translate(turretOffset.x,turretOffset.y);
+        emplacement(ctx,color,-.76,turretUpgrade);
+      }
+    } else if (kind==='base') headquarters(ctx,color);
+    else if (kind==='economy') economyYard(ctx,color,level);
+    else if (kind==='training') trainingYard(ctx,color,level);
+    else if (kind==='missiles') missileLab(ctx,color);
+    else if (kind==='turret') {
+      foundation(ctx,color);
+      const fit=turretUpgrade==='range' ? 1.28 : 1.55;
+      ctx.translate(turretUpgrade==='range' ? -7 : -3,-6);
+      ctx.scale(fit,fit);
+      emplacement(ctx,color,-.60,turretUpgrade);
+    }
+    else {
+      foundation(ctx,color);
+      ctx.scale(1.12,1.12);
+      fortifications(ctx,color,5,false);
+      workshop(ctx,-1,1,8,7,13,color);
+      flag(ctx,-1,-14,color);
+      fortifications(ctx,color,5,true);
+    }
+    thumbCache.set(canvas,{key,w,h,bitmapWidth:canvas.width,bitmapHeight:canvas.height});
+  }
+
+  function ownerShape(ctx, slot, x, y, r, color) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    if (slot === 0) ctx.arc(x,y,r,0,TAU);
+    else {
+      const sides = [0,4,3,4,6,5,6,8][slot % 8] || 4;
+      const angle = (slot === 3 || slot === 6) ? Math.PI / 4 : -Math.PI / 2;
+      for (let i = 0; i < sides; i++) {
+        const a = angle + i * TAU / sides, px = x + Math.cos(a) * r, py = y + Math.sin(a) * r;
+        if (i) ctx.lineTo(px,py); else ctx.moveTo(px,py);
+      }
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function intersects(a, b) {
+    return a.x < b.x + b.w + 1 && a.x + a.w + 1 > b.x && a.y < b.y + b.h + 1 && a.y + a.h + 1 > b.y;
+  }
+
+  function positionMarker(ctx,radius,isTarget,color) {
+    ctx.save();
+    if (isTarget) {
+      // A diamond sight with cut corners. The arrow points directly at the site.
+      const x=radius+3,y=radius*.63;
+      const points=[[-x*.53,-y*.49,-x,0,-x*.53,y*.49],
+        [x*.53,-y*.49,x,0,x*.53,y*.49],[-x*.30,-y*.70,0,-y,x*.30,-y*.70],
+        [-x*.30,y*.70,0,y,x*.30,y*.70]];
+      for (const edge of points) {
+        line(ctx,'#3e3027',4.8,edge);line(ctx,'#ffe0a0',2.4,edge);
+      }
+    } else {
+      ctx.beginPath();ctx.ellipse(0,0,radius,radius*.53,0,0,TAU);
+      ctx.strokeStyle='#213a37';ctx.lineWidth=4;ctx.stroke();
+      ctx.strokeStyle=color;ctx.lineWidth=2;ctx.stroke();
+      for (const side of [-1,1]) {
+        line(ctx,'#ecf6d8',2,[side*(radius-2),0, side*(radius+4),0]);
+      }
+    }
+    ctx.restore();
+  }
+
+  function mount(canvas, handlers = {}) {
+    const ctx = canvas.getContext('2d', { alpha: false });
+    let view = null, selection = {}, cachedTerrain = null, cachedKey = '';
+    let frame = 0, impactTimer = 0, lastPaint = -Infinity, disposed = false;
+    let width = 0, height = 0, pixelRatio = 1, spriteScale = 1, transform = null;
+    let hits = [], previousFleets = new Map(), previousMissiles = new Map(), targetsAt = 0, tweenMs = 150;
+    const headings=new Map(), seenShots=new Set(), pulses=new Map(), nextRapidPort=new Map();
+    let needsFrame = true, inViewport = true, turning = false;
+    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(schedule) : null;
+    const visible = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries => {
+      inViewport = entries[0].isIntersecting;
+      if (inViewport) schedule();
+    }) : null;
+    if (resize) resize.observe(canvas);
+    if (visible) visible.observe(canvas);
+    window.addEventListener('resize', schedule);
+    document.addEventListener('visibilitychange', schedule);
+
+    function schedule() {
+      needsFrame = true;
+      if (!frame && !disposed && inViewport && !document.hidden) frame = requestAnimationFrame(paint);
+    }
+
+    // Remove static impact badges on time even when reduced motion is on or snapshots pause.
+    function scheduleImpactExpiry() {
+      clearTimeout(impactTimer);
+      impactTimer=0;
+      const elapsed=performance.now()-targetsAt;
+      let next=Infinity;
+      for (const impact of view?.impacts || []) {
+        const remaining=Number(impact.ttl)*1000-elapsed;
+        if (remaining>0) next=Math.min(next,remaining);
+      }
+      const now=performance.now();
+      for(const cue of pulses.values()) {
+        const remaining=cue.ends-now;
+        if(remaining>0) next=Math.min(next,remaining);
+      }
+      if (Number.isFinite(next)) impactTimer=setTimeout(()=>{
+        schedule();
+        scheduleImpactExpiry();
+      },Math.ceil(next)+1);
+    }
+
+    function pick(event) {
+      if (!hits.length || !handlers.onSelect) return;
+      const rect = canvas.getBoundingClientRect(), x = event.clientX - rect.left, y = event.clientY - rect.top;
+      let chosen, best = Infinity;
+      for (const hit of hits) {
+        const d = Math.hypot(x - hit.x, y - hit.y);
+        const inLabel = hit.label && x >= hit.label.x && x <= hit.label.x + hit.label.w &&
+          y >= hit.label.y && y <= hit.label.y + hit.label.h;
+        if ((d <= Math.max(22, 30*spriteScale) || inLabel) && d < best) { best = d; chosen = hit; }
+      }
+      if (chosen) handlers.onSelect(chosen.node.id);
+      else if (handlers.onGround && transform) handlers.onGround({
+        x: (x - transform.x) / transform.w, y: (y - transform.y) / transform.h,
+      });
+    }
+    canvas.addEventListener('click', pick);
+
+    function paint() {
+      frame = 0;
+      if (disposed || !inViewport || document.hidden || !view) return;
+      const now=performance.now();
+      const moving = (view.fleets || []).length || (view.pings || []).length ||
+        (view.missiles || []).length || pulses.size || (view.impacts || []).some(impact => impact.ttl > (now-targetsAt)/1000);
+      const animated = !reduced && view.phase !== 'ended' && (moving || turning || selection.preview || selection.to);
+      const minDelay = moving ? 45 : 90;
+      if (needsFrame || now - lastPaint >= minDelay) {
+        width = canvas.clientWidth;
+        height = canvas.clientHeight;
+        if (!width || !height) return;
+        pixelRatio = Math.min(window.devicePixelRatio || 1, width > 1600 ? 1.25 : 2);
+        if (canvas.width !== Math.round(width*pixelRatio) || canvas.height !== Math.round(height*pixelRatio)) {
+          canvas.width = Math.round(width*pixelRatio);
+          canvas.height = Math.round(height*pixelRatio);
+        }
+        draw(now);
+        lastPaint = now;
+        needsFrame = false;
+      }
+      if (animated || (!reduced && turning)) frame = requestAnimationFrame(paint);
+    }
+
+    function draw(now) {
+      const nodes = view.nodes || [], players = view.players || [];
+      const world=view.mapSize?.width>0 && view.mapSize?.height>0 ? view.mapSize : originalMap;
+      const key = world.width+'x'+world.height+'|'+nodes.map(n => n.id + '/' + n.x + '/' + n.y + '/' + n.kind).join('|');
+      if (!cachedTerrain || key !== cachedKey) {
+        cachedKey = key;
+        cachedTerrain = makeTerrain(nodes,world);
+      }
+      ctx.setTransform(pixelRatio,0,0,pixelRatio,0,0);
+      ctx.fillStyle = '#102a34';
+      ctx.fillRect(0,0,width,height);
+      const s = Math.min(width/world.width,height/world.height), ox=(width-world.width*s)/2,oy=(height-world.height*s)/2;
+      transform = { x:ox,y:oy,w:world.width*s,h:world.height*s };
+      ctx.imageSmoothingEnabled = s < 1;
+      const terrain=cachedTerrain.canvas;
+      ctx.drawImage(terrain, ox+cachedTerrain.left*s,oy+cachedTerrain.top*s,terrain.width*s,terrain.height*s);
+      const symbolBoost=world.width>=1000 ? 1.22 : 1;
+      spriteScale = clamp(s*symbolBoost*(selection.projector ? 1.12 : 1), .61, selection.projector ? 1.9 : 1.4);
+      const ownerById = new Map(players.map((p, i) => [p.id, { color:p.color, slot:i, name:p.name }]));
+      const markers = nodes.map(n => ({ node:n, ...screenPoint(n) }));
+      const byId = new Map(markers.map(m => [m.node.id,m]));
+      hits = markers;
+      const from = byId.get(selection.from), to = byId.get(selection.to);
+      const myColor = ownerById.get(selection.me)?.color || '#eae3a8';
+      if (from && to && from !== to) drawCourse(from, to, myColor, true, now);
+      const fleets = view.fleets || [];
+      const flashByNode=new Map(),flashByFleet=new Map();
+      for (const [id,cue] of pulses) {
+        if(cue.ends<=now) {pulses.delete(id);continue;}
+        flashByNode.set(cue.node,cue);
+        flashByFleet.set(cue.target,cue);
+      }
+      const craft=new Map();
+      for (const f of fleets) {
+        const a = byId.get(f.from), b = byId.get(f.to);
+        if (a && b) {
+          drawCourse(a,b,ownerById.get(f.owner)?.color || BRASS,false,now);
+          craft.set(f.id,fleetPosition(f,a,b,flashByFleet.get(f.id),now));
+        }
+      }
+      const sorted = markers.slice().sort((a,b) => a.y-b.y);
+      turning=false;
+      for (const m of sorted) {
+        const n = m.node, color = ownerById.get(n.owner)?.color || BRASS;
+        ctx.save();
+        ctx.translate(m.x,m.y);
+        ctx.scale(spriteScale,spriteScale);
+        if (m === from || m === to) {
+          positionMarker(ctx,n.kind === 'base' ? 38 : 32,m === to,myColor);
+        }
+        if (n.kind === 'base') headquarters(ctx,color);
+        else {
+          const kind=relayKind(n);
+          if (n.wall > 0) fortifications(ctx,color,n.wall,false);
+          relayKinds[kind](ctx,color);
+          if (n.wall > 0) fortifications(ctx,color,n.wall,true);
+          if (n.turret) {
+            const pivot=mountPoint(m);
+            const cue=flashByNode.get(n.id);
+            const useLastAim=n.turretAim && (n.turretTarget!=null || !headings.has(n.id));
+            const aim=cue ? screenPoint(cue) : craft.get(n.turretTarget) || (useLastAim && screenPoint(n.turretAim));
+            const angle=turretAngle(n.id,pivot,aim,cue,now);
+            ctx.save();ctx.translate(turretOffset.x,turretOffset.y);
+            emplacement(ctx,color,angle,n.turretUpgrade);
+            ctx.restore();
+          } else headings.delete(n.id);
+          if (selection.preview && !reduced) {
+            const phase = (now/2900 + n.x + n.y) % 1;
+            ctx.globalAlpha = (1-phase)*.54;
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 1;
+            const [tipX,tipY] = relayTips[kind];
+            ctx.beginPath(); ctx.arc(tipX,tipY, 2+phase*10,0,TAU); ctx.stroke();
+          }
+        }
+        ctx.restore();
+      }
+      for (const f of fleets) {
+        const pos=craft.get(f.id);
+        if(pos) drawFleet(f,pos,ownerById);
+      }
+      for (const shot of view.missiles || []) drawMissile(shot,byId,ownerById,now);
+      labelNodes(markers, ownerById);
+      for(const cue of pulses.values()) {
+        const m=byId.get(cue.node);
+        if(m) drawPulse(m,cue,now);
+      }
+      for (const impact of view.impacts || []) drawImpact(impact,byId,now);
+      for (const ping of view.pings || []) {
+        const m = byId.get(ping.node);
+        if (!m) continue;
+        const p = reduced ? .5 : (now/1100) % 1;
+        ctx.save();
+        ctx.globalAlpha = 1 - .65*p;
+        ctx.strokeStyle = ownerById.get(ping.owner)?.color || BRASS;
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(m.x,m.y, (24+p*26)*spriteScale,0,TAU); ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    function screenPoint(point) {
+      return {x:transform.x+point.x*transform.w,y:transform.y+point.y*transform.h};
+    }
+
+    function mountPoint(m) {
+      return {x:m.x+turretOffset.x*spriteScale,y:m.y+turretOffset.y*spriteScale};
+    }
+
+    function turretAngle(id,pivot,aim,cue,now) {
+      const prev=headings.get(id);
+      const wanted=aim ? Math.atan2(aim.y-pivot.y,aim.x-pivot.x) : prev?.angle ?? -.7;
+      let angle=wanted;
+      if(prev && !reduced && !(cue && now>=cue.fireAt)) {
+        const dt=Math.max(0,now-prev.at);
+        const delta=Math.atan2(Math.sin(wanted-prev.angle),Math.cos(wanted-prev.angle));
+        const maxTurn=dt*(cue ? .026 : .0105);
+        angle=prev.angle+clamp(delta,-maxTurn,maxTurn);
+        if(Math.abs(delta)>maxTurn+.012) turning=true;
+      }
+      headings.set(id,{angle,at:now});
+      return angle;
+    }
+
+    function fleetPosition(f,a,b,cue,now) {
+      const target=clamp(Number(f.progress)||0,0,1),start=previousFleets.get(f.id) ?? target;
+      const t=reduced ? target : lerp(start,target,clamp((now-targetsAt)/tweenMs,0,1));
+      let x=lerp(a.x,b.x,t),y=lerp(a.y,b.y,t);
+      if(cue) {
+        // The hit and the lead craft meet at the exact server sample. A survivor then resumes its route.
+        const hit=screenPoint(cue);
+        const release=reduced ? 0 : clamp((now-cue.fireAt-120)/Math.max(60,cue.ends-cue.fireAt-120),0,1);
+        x=lerp(hit.x,x,release);y=lerp(hit.y,y,release);
+      }
+      return {x,y,angle:Math.atan2(b.y-a.y,b.x-a.x)};
+    }
+
+    function drawPulse(m,cue,now) {
+      if(now<cue.fireAt || now>=cue.ends) return;
+      const pivot=mountPoint(m),end=screenPoint(cue);
+      const angle=Math.atan2(end.y-pivot.y,end.x-pivot.x);
+      const port=cue.port;
+      const cos=Math.cos(angle),sin=Math.sin(angle);
+      const x=pivot.x+(cos*port.x-sin*port.y)*spriteScale;
+      const y=pivot.y+(sin*port.x+cos*port.y)*spriteScale;
+      const elapsed=(now-cue.fireAt)/(cue.ends-cue.fireAt);
+      const weight=reduced ? .85 : Math.max(0,1-elapsed);
+      ctx.save();ctx.lineCap='round';
+      if(reduced || elapsed<.72) {
+        ctx.globalAlpha=weight*.7;
+        line(ctx,'#27415b',Math.max(3,8*spriteScale),[x,y,end.x,end.y]);
+        ctx.globalAlpha=weight;
+        line(ctx,'#73f1ce',Math.max(2,4*spriteScale),[x,y,end.x,end.y]);
+        line(ctx,'#f2ffcc',Math.max(1,1.6*spriteScale),[x,y,end.x,end.y]);
+        ctx.translate(x,y);ctx.rotate(Math.atan2(end.y-y,end.x-x));ctx.scale(spriteScale,spriteScale);
+        polygon(ctx,'#d6ffad',[-2,-2,3,-4,10,0,3,4,-2,2]);
+        ctx.setTransform(pixelRatio,0,0,pixelRatio,0,0);
+      }
+      ctx.globalAlpha=weight;
+      const r=(reduced ? 9 : 5+elapsed*12)*spriteScale;
+      ellipse(ctx,'#ffefa6',end.x,end.y,Math.max(1.5,3.6*weight*spriteScale),Math.max(1.5,3.6*weight*spriteScale));
+      for(let i=0;i<6;i++) {
+        const a=i*TAU/6+.3,dx=Math.cos(a),dy=Math.sin(a);
+        line(ctx,'#ffcb7e',Math.max(1,1.8*spriteScale),[end.x+dx*r*.45,end.y+dy*r*.45,end.x+dx*r,end.y+dy*r]);
+      }
+      ctx.restore();
+    }
+
+    function drawMissile(shot,byId,owners,now) {
+      const a=byId.get(shot.from), b=byId.get(shot.to);
+      if (!a || !b) return;
+      const target=clamp(Number(shot.progress)||0,0,1);
+      const t=reduced ? target : lerp(previousMissiles.get(shot.id) ?? target,target,clamp((now-targetsAt)/tweenMs,0,1));
+      const span=Math.hypot(b.x-a.x,b.y-a.y);
+      const lift=Math.min(70*spriteScale,span*.24);
+      const point=u=>[lerp(a.x,b.x,u),lerp(a.y,b.y,u) - 4*u*(1-u)*lift];
+      const trail=[];
+      const tail=Math.max(0,t-.17);
+      for(let i=0;i<=6;i++) trail.push(...point(lerp(tail,t,i/6)));
+      ctx.save();
+      ctx.lineCap='round';
+      line(ctx,'rgba(119,70,52,.8)',4.8*spriteScale,trail);
+      line(ctx,'#ffc276',2.4*spriteScale,trail);
+      const [x,y]=point(t);
+      ctx.translate(x,y);
+      ctx.rotate(Math.atan2(b.y-a.y-4*(1-2*t)*lift,b.x-a.x));
+      ctx.scale(spriteScale,spriteScale);
+      polygon(ctx,'#663745',[-6,0,-9,-4,-2,-2,4,-2,8,0,4,2,-2,2,-9,4]);
+      polygon(ctx,'#fff5c7',[-5,-1,3,-2,7,0,3,2,-5,1]);
+      line(ctx,owners.get(shot.owner)?.color || BRASS,1.5,[-1,-1.6,-1,1.6]);
+      ctx.restore();
+    }
+
+    function drawImpact(impact,byId,now) {
+      const m=byId.get(impact.node), ttl=(Number(impact.ttl)||0)-(now-targetsAt)/1000;
+      if (!m || ttl<=0) return;
+      const age=clamp((3-ttl)/3,0,1);
+      const shieldOnly=impact.absorbed>0 && !impact.damage;
+      const color=shieldOnly ? '#bdedef' : '#ffd38b';
+      const radius=(reduced ? 24 : 18+age*21)*spriteScale;
+      ctx.save();
+      ctx.globalAlpha=reduced ? .94 : Math.min(1,ttl*1.5);
+      ctx.strokeStyle=color;ctx.lineWidth=1.8*spriteScale;
+      ctx.beginPath();ctx.ellipse(m.x,m.y,radius,radius*.68,0,0,TAU);ctx.stroke();
+      for (let i=0;i<8;i++) {
+        const a=i*TAU/8+Math.PI/8, dx=Math.cos(a),dy=Math.sin(a)*.68;
+        line(ctx,color,1.6*spriteScale,[m.x+dx*(radius-4),m.y+dy*(radius-4), m.x+dx*(radius+4),m.y+dy*(radius+4)]);
+      }
+      const message = impact.damage>0 ? '−'+impact.damage : shieldOnly ? 'Blocked' : 'Impact';
+      const f=clamp(12*spriteScale,10,21), y=Math.max(f+3,m.y-(40+(reduced?0:age*6))*spriteScale);
+      ctx.font='700 '+f+'px system-ui, sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+      const w=ctx.measureText(message).width+8;
+      ctx.fillStyle='#352e28';ctx.fillRect(m.x-w/2,y-f*.72,w,f*1.44);
+      ctx.fillStyle=color;ctx.fillText(message,m.x,y);
+      ctx.restore();
+    }
+
+    function drawCourse(a,b,color,active,now) {
+      ctx.save();
+      ctx.setLineDash(active ? [6,4] : [2,6]);
+      ctx.globalAlpha = active ? .9 : .38;
+      ctx.lineDashOffset = active && !reduced ? -now/65 : 0;
+      line(ctx,color,active ? 1.8 : 1,[a.x,a.y,b.x,b.y]);
+      ctx.restore();
+    }
+
+    function drawFleet(f,pos,owners) {
+      const color=owners.get(f.owner)?.color || BRASS;
+      ctx.save();
+      ctx.translate(pos.x,pos.y);
+      ctx.rotate(pos.angle);
+      ctx.scale(spriteScale,spriteScale);
+      const ships = f.units > 4 ? [[-8,5],[-8,-5],[0,0]] : [[0,0]];
+      for (const [dx,dy] of ships) {
+        ctx.save(); ctx.translate(dx,dy);
+        line(ctx,'rgba(197,215,190,.56)',1,[-13,-1, -3,0, -12,2]);
+        polygon(ctx,'#1b302f',[-5,-3, 3,-4, 9,0, 3,4, -5,3]);
+        polygon(ctx,color,[-4,-2, 3,-2, 7,0, 3,2, -4,2]);
+        ctx.fillStyle = '#e5ddbe'; ctx.fillRect(0,-1.2,3,2.4);
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
+    function recordShots(next,now) {
+      const fresh=(next.turretShots || []).filter(shot=>shot.id!=null && !seenShots.has(shot.id) &&
+        Number.isFinite(shot.x) && Number.isFinite(shot.y) && Number(shot.ttl)>0);
+      if(!fresh.length) return;
+      // Polls may deliver several shots together. Keep their server ordering and discard spent flashes.
+      fresh.sort((a,b)=>a.ttl-b.ttl);
+      const latestTTL=new Map(fresh.map(shot=>[shot.node,Number(shot.ttl)]));
+      for(const shot of fresh) {
+        if(seenShots.has(shot.id)) continue;
+        seenShots.add(shot.id);
+        if(seenShots.size>512) seenShots.delete(seenShots.values().next().value);
+        const kind=hasKey(shot,'turretUpgrade') ? shot.turretUpgrade : next.nodes?.find(n=>n.id===shot.node)?.turretUpgrade;
+        let port=kind==='range' ? rangePort : standardPort;
+        if(kind==='rapid') {
+          const chosen=(shot.barrel===0 || shot.barrel===1) ? shot.barrel : (nextRapidPort.get(shot.node) ?? 0);
+          port=rapidPorts[chosen];
+          nextRapidPort.set(shot.node,1-chosen);
+        }
+        const ttl=Number(shot.ttl)*1000;
+        const newest=latestTTL.get(shot.node)*1000;
+        const age=newest-ttl + Math.max(0,1750-newest-550);
+        const start=now-age;
+        const duration=kind==='rapid' ? (reduced ? 300 : 430) : (reduced ? 520 : 650);
+        const ends=Math.min(start+duration,now+ttl);
+        if(ends<=now) continue;
+        const windup=reduced ? 0 : Math.min(duration*.24,120);
+        for(const [id,cue] of pulses) {
+          if(cue.node===shot.node) pulses.delete(id);
+        }
+        const heading=headings.get(shot.node);
+        if(heading) heading.at=now;
+        pulses.set(shot.id,{...shot,port,fireAt:start+windup,ends});
+      }
+    }
+
+    function labelNodes(markers,owners) {
+      const compact = width < 530 && !selection.projector;
+      const font = selection.projector ? clamp(width/86,14,24) : compact ? 10 : clamp(width/76,11,15);
+      ctx.font = '600 ' + font + 'px system-ui, sans-serif';
+      ctx.textBaseline = 'middle';
+      const ordered = markers.slice().sort((a,b) =>
+        Number(b.node.id === selection.from) - Number(a.node.id === selection.from) || a.y-b.y
+      );
+      const blocked = markers.map(m => ({
+        x:m.x-18*spriteScale, y:m.y-27*spriteScale, w:36*spriteScale, h:34*spriteScale,
+      }));
+      const labels = [];
+      for (const m of ordered) {
+        const n = m.node, owner = owners.get(n.owner);
+        const color = owner?.color || BRASS;
+        let name = n.kind === 'base' && owner ? owner.name : (n.name || n.id);
+        if (compact) name = name.replace(/\s+Relay$/i,'').slice(0,12);
+        const role = n.id===selection.to ? 'TO' : n.id===selection.from ? 'FROM' : '';
+        const text = (role ? role+'  ' : '')+name+(Number.isFinite(n.units) ? ' · ' + n.units : '');
+        const h = Math.round(font+7), w = Math.ceil(ctx.measureText(text).width + font + 13);
+        const below = m.y + (n.kind === 'base' || n.wall>0 ? 16 : 12)*spriteScale + 2;
+        const above = m.y - 40*spriteScale - h - 2;
+        const candidates = [
+          [m.x-w/2,below], [m.x-w/2,above], [m.x+18*spriteScale,m.y-7*spriteScale],
+          [m.x-w-18*spriteScale,m.y-7*spriteScale],
+        ];
+        let best = null, score = Infinity;
+        for (const [x,y] of candidates) {
+          const box = { x:clamp(x,2,Math.max(2,width-w-2)), y:clamp(y,2,Math.max(2,height-h-2)), w,h };
+          const penalty = labels.filter(a => intersects(a,box)).length * 3 + blocked.filter(a => intersects(a,box)).length;
+          if (penalty < score) { best=box; score=penalty; }
+          if (!score) break;
+        }
+        const box = best, cy = box.y + box.h / 2;
+        ctx.fillStyle = 'rgba(13,31,34,.93)';
+        ctx.fillRect(Math.round(box.x),Math.round(box.y),box.w,box.h);
+        ctx.fillStyle = n.id === selection.to ? '#fff1bd' : color;
+        ctx.fillRect(Math.round(box.x),Math.round(box.y),2,box.h);
+        if(role) {
+          ctx.lineWidth=1;
+          ctx.strokeStyle=role==='TO' ? '#ffe0a0' : (owners.get(selection.me)?.color || color);
+          ctx.strokeRect(Math.round(box.x)+.5,Math.round(box.y)+.5,box.w-1,box.h-1);
+        }
+        ownerShape(ctx,owner ? owner.slot : 1,box.x+font*.65+2,cy,font*.27,color);
+        ctx.fillStyle = '#f0efda';
+        ctx.fillText(text,box.x+font+6,cy);
+        labels.push(box);
+        m.label=box;
+      }
+    }
+
+    function update(nextView, nextSelection = {}) {
+      if (disposed || !nextView) return;
+      const changed=nextView!==view;
+      if (changed) {
+        const now = performance.now();
+        const newRound=view?.matchId!==nextView.matchId || !!selection.preview!==!!nextSelection?.preview ||
+          (view?.phase==='ended' && nextView.phase==='playing');
+        if(newRound) {
+          headings.clear();seenShots.clear();pulses.clear();nextRapidPort.clear();
+        } else {
+          for(const node of nextView.nodes || []) {
+            const heading=headings.get(node.id);
+            if(heading && node.turretTarget!=null &&
+              view?.nodes?.find(old=>old.id===node.id)?.turretTarget!==node.turretTarget) heading.at=now;
+          }
+        }
+        const blend=clamp((now-targetsAt)/tweenMs,0,1);
+        const positions=(actors,previous)=>{
+          const result=new Map();
+          for(const item of actors || []) {
+            const target=Number(item.progress) || 0;
+            result.set(item.id,lerp(previous.get(item.id) ?? target,target,blend));
+          }
+          return result;
+        };
+        previousFleets=newRound ? new Map() : positions(view?.fleets,previousFleets);
+        previousMissiles=newRound ? new Map() : positions(view?.missiles,previousMissiles);
+        tweenMs = clamp(now-targetsAt,60,650);
+        targetsAt = now;
+        recordShots(nextView,now);
+      }
+      view = nextView;
+      selection = nextSelection || {};
+      if (changed) scheduleImpactExpiry();
+      schedule();
+    }
+
+    function destroy() {
+      disposed = true;
+      cancelAnimationFrame(frame);
+      clearTimeout(impactTimer);
+      resize?.disconnect();
+      visible?.disconnect();
+      window.removeEventListener('resize',schedule);
+      document.removeEventListener('visibilitychange',schedule);
+      canvas.removeEventListener('click',pick);
+      cachedTerrain = null;
+      hits = [];
+    }
+    return { update, destroy };
+  }
+
+  window.BasinAtlas = { mount, drawThumbnail };
+})();
