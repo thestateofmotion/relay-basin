@@ -9,6 +9,7 @@ const STEP = 0.25;
 const ROUND_SECONDS = 9 * 60;
 const TARGET_SCORE = 100;
 const SECONDS_PER_CHARGE = 6;
+const REPORT_INTERVAL_TICKS = 15 / STEP;
 const SURGE_WARNING_TICK = 45 / STEP;
 const SURGE_START_TICK = 60 / STEP;
 const SURGE_END_TICK = 90 / STEP;
@@ -49,12 +50,13 @@ function miningCost(mining, branch) {
   return MINING_COSTS[branch][level] ?? null;
 }
 
-function deliverOre(player, tickNumber) {
+function deliverOre(player, tickNumber, stats) {
   const mining = player.mining;
   for (let index = 0; index < mining.trips.length; index++) {
     const trip = mining.trips[index];
     if (tickNumber !== trip.departure + trip.duration) continue;
     player.credits += trip.reward;
+    if (stats) stats.oreDelivered += trip.reward;
     mining.trips[index] = beginTrip(mining, tickNumber);
   }
 }
@@ -112,11 +114,16 @@ function createMatch(roster, { mode = 'ffa' } = {}) {
       x: 0.5 + 0.25 * Math.cos(angle), y: 0.46 + 0.22 * Math.sin(angle)
     });
   });
+  const seriesIds = (mode === '2v2' ? TEAMS : players).map(p => p.id);
   return {
     matchId: randomUUID(), phase: 'playing', mode, players, nodes, fleets: [], pings: [],
     surgeNodeId: relayNames[randomInt(relayNames.length)][0],
     missiles: [], impacts: [], tickNumber: 0, remainderMicros: 0, nextFleetId: 1,
-    nextMissileId: 1, turretShots: [], nextShotId: 1, winner: null, winners: []
+    nextMissileId: 1, turretShots: [], nextShotId: 1, winner: null, winners: [],
+    tracking: {
+      seriesIds, reason: null, timeline: [{ seconds: 0, scores: seriesIds.map(() => 0) }],
+      stats: players.map(({ id }) => ({ id, captures: 0, squadsSent: 0, squadsTrained: 0, oreDelivered: 0, missilesLaunched: 0 }))
+    }
   };
 }
 
@@ -153,6 +160,7 @@ function command(match, playerId, cmd) {
   const player = match.players.find(p => p.id === playerId);
   if (!player) return 'Join as a commander to give orders.';
   if (!cmd || typeof cmd !== 'object') return 'Choose an order.';
+  const stats = match.tracking?.stats[player.slot - 1];
   switch (cmd.type) {
     case 'train': {
       const batches = batchCount(cmd);
@@ -161,7 +169,9 @@ function command(match, playerId, cmd) {
       if (Math.floor(player.credits) < cost) return 'You need ' + cost + ' credits to train those squads.';
       const home = match.nodes.find(n => n.id === player.home);
       player.credits -= cost;
-      home.units += trainSize(player) * batches;
+      const squads = trainSize(player) * batches;
+      home.units += squads;
+      if (stats) stats.squadsTrained += squads;
       return null;
     }
     case 'upgrade': {
@@ -234,6 +244,7 @@ function command(match, playerId, cmd) {
           power: missileDamage(player), duration, arrival: match.tickNumber + duration
         });
       }
+      if (stats) stats.missilesLaunched += batches;
       return null;
     }
     case 'send': {
@@ -251,6 +262,7 @@ function command(match, playerId, cmd) {
         id: 'f' + match.nextFleetId++, owner: playerId, from: from.id, to: to.id,
         units: cmd.amount, duration, arrival: match.tickNumber + duration
       });
+      if (stats) stats.squadsSent += cmd.amount;
       return null;
     }
     case 'ping': {
@@ -385,6 +397,9 @@ function landFleets(match) {
     if (destination.owner !== defender) {
       destination.wall = 0;
       destination.turret = null;
+      if (match.tracking && destination.kind === 'relay' && destination.owner !== null) {
+        match.tracking.stats.find(p => p.id === destination.owner).captures++;
+      }
     }
   }
 }
@@ -491,7 +506,7 @@ function step(match) {
   // Pay for the interval using the owners that held it for that interval.
   for (const player of match.players) {
     player.credits = Math.round((player.credits + supplyRate(player) * STEP) * 10000) / 10000;
-    if (player.mining) deliverOre(player, match.tickNumber);
+    if (player.mining) deliverOre(player, match.tickNumber, match.tracking?.stats[player.slot - 1]);
     const held = match.nodes.filter(n => n.kind === 'relay' && n.owner === player.id).length;
     player.chargeTicks += held + (surgeOwner === player.id ? 1 : 0);
     if (player.chargeTicks >= chargePeriod) {
@@ -505,8 +520,14 @@ function step(match) {
   match.pings = match.pings.filter(p => p.end > match.tickNumber);
   const contenders = match.mode === '2v2' ? teamScores(match) : match.players;
   const bestScore = Math.max(...contenders.map(c => c.score));
-  if (bestScore >= TARGET_SCORE || match.tickNumber * STEP >= ROUND_SECONDS) {
+  const seconds = match.tickNumber * STEP;
+  const ended = bestScore >= TARGET_SCORE || seconds >= ROUND_SECONDS;
+  if (match.tracking && (ended || match.tickNumber % REPORT_INTERVAL_TICKS === 0)) {
+    match.tracking.timeline.push({ seconds, scores: contenders.map(c => c.score) });
+  }
+  if (ended) {
     match.phase = 'ended';
+    if (match.tracking) match.tracking.reason = bestScore >= TARGET_SCORE ? 'charge' : 'time';
     const leaders = contenders.filter(c => c.score === bestScore).map(c => c.id);
     match.winners = match.players.filter(p => leaders.includes(sideOf(match, p.id))).map(p => p.id);
     match.winner = match.winners.length === 1 ? match.winners[0] : null;
@@ -539,8 +560,14 @@ function publicSurge(match) {
 }
 
 function publicView(match) {
+  const tracking = match.tracking;
+  const report = match.phase === 'ended' && tracking?.reason ? {
+    durationSeconds: match.tickNumber * STEP, reason: tracking.reason, seriesIds: [...tracking.seriesIds],
+    stats: tracking.stats.map(row => ({ ...row })),
+    timeline: tracking.timeline.map(point => ({ seconds: point.seconds, scores: [...point.scores] }))
+  } : null;
   return {
-    matchId: match.matchId, phase: match.phase, timeLeft: Math.max(0, Math.ceil(ROUND_SECONDS - match.tickNumber * STEP)),
+    matchId: match.matchId, phase: match.phase, report, timeLeft: Math.max(0, Math.ceil(ROUND_SECONDS - match.tickNumber * STEP)),
     mode: match.mode || 'ffa', teams: teamScores(match),
     mapSize: { ...MAP_SIZE }, surge: publicSurge(match), targetScore: TARGET_SCORE, winner: match.winner, winners: [...match.winners],
     players: match.players.map(({ id, name, slot, color, home, bot, score, teamId }) => ({

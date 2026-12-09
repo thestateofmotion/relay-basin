@@ -8,11 +8,13 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='9' fill='%23d4ed87'/%3E%3Cpath d='M6 28 20 6l14 22h-7l-7-11-7 11zM16 31l4-7 4 7z' fill='%23151d15'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/battle.css">
+  <link rel="stylesheet" href="/debrief.css">
   <script defer src="/travel.js"></script>
   <script defer src="/atlas.js"></script>
   <script defer src="/panel-chrome.js"></script>
   <script defer src="/window-layout.js"></script>
   <script defer src="/battle.js"></script>
+  <script defer src="/debrief.js"></script>
   <script defer src="/app.js"></script>
 </head>
 <body>
@@ -51,6 +53,42 @@
     </header>
     <main>
       <section id="missing-room" class="panel module" hidden><h1>Room unavailable</h1><p class="small">Check the invite link with your host, or start a new game.</p><a href="/" class="primary">Back to Relay Basin</a></section>
+      <article id="result" class="debrief" aria-labelledby="winner" hidden>
+        <header class="debrief-hero">
+          <div class="debrief-outcome">
+            <div class="debrief-brow"><div class="debrief-artwork" aria-hidden="true"><canvas id="debrief-art" width="104" height="78"></canvas></div><p id="debrief-kicker" class="debrief-kicker"></p></div>
+            <h1 id="winner"></h1>
+            <p id="debrief-summary" class="debrief-summary"></p>
+            <div class="debrief-foot"><div id="debrief-meta" class="debrief-meta"></div><button id="reset" class="debrief-reset" type="button" hidden>Return to lobby<svg aria-hidden="true"><use href="#i-arrow"/></svg></button></div>
+          </div>
+        </header>
+        <div class="debrief-grid">
+          <section id="debrief-chart-card" class="debrief-card debrief-chart-card" aria-labelledby="debrief-chart-title">
+            <div class="debrief-card-head"><svg aria-hidden="true"><use href="#i-move"/></svg><h2 id="debrief-chart-title">Charge over time</h2></div>
+            <figure class="debrief-figure">
+              <svg id="debrief-chart" viewBox="0 0 720 210" role="img" aria-label="Charge over time"></svg>
+              <figcaption><ul id="debrief-legend" class="debrief-legend"></ul></figcaption>
+            </figure>
+            <p id="debrief-moments" class="debrief-moments" hidden></p>
+            <details id="debrief-data" class="debrief-data"><summary>Score history<svg aria-hidden="true"><use href="#i-chevron"/></svg></summary><div id="debrief-history-table"></div></details>
+          </section>
+          <section id="debrief-ranks-card" class="debrief-card debrief-ranks-card" aria-labelledby="debrief-ranks-title">
+            <div class="debrief-card-head"><svg aria-hidden="true"><use href="#i-score"/></svg><h2 id="debrief-ranks-title">Final standings</h2></div>
+            <ol id="debrief-standings" class="debrief-standings"></ol>
+          </section>
+          <section id="debrief-stats-card" class="debrief-card debrief-stats-card" aria-labelledby="debrief-stat-title">
+            <div class="debrief-stat-head">
+              <div class="debrief-card-head"><svg aria-hidden="true"><use href="#i-base"/></svg><h2 id="debrief-stat-title">Commander operations</h2></div>
+              <label class="debrief-commander" for="debrief-selector"><span>Commander</span><select id="debrief-selector"></select></label>
+            </div>
+            <dl id="debrief-stats" class="debrief-stats"></dl>
+          </section>
+        </div>
+        <details id="debrief-map" class="debrief-map">
+          <summary><svg aria-hidden="true"><use href="#i-map"/></svg><span>Final battlefield</span><svg class="debrief-chevron" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+          <div id="debrief-map-slot"></div>
+        </details>
+      </article>
       <div class="intro"><div><h1 id="page-title">Match lobby</h1><p id="page-desc">Upgrade your base and hold the relays. The first commander to 100 charge wins.</p></div><div class="telemetry" id="telemetry" data-hud-edge="top" hidden></div></div>
       <section class="surge-cue" id="surge-cue" data-hud-edge="top" aria-label="Relay surge" hidden>
         <svg class="surge-icon" aria-hidden="true"><use href="#i-bolt"/></svg>
@@ -187,7 +225,7 @@
             </div>
           </section>
           <section id="scores-card" data-hud-panel="scores" class="panel module" hidden><div class="split"><h2 class="card-title"><svg aria-hidden="true"><use href="#i-bolt"/></svg><span id="score-heading">Relay charge</span></h2><span class="mono count">Goal 100</span><button type="button" class="hud-only hud-close" data-hud-close="scores" aria-label="Close scores" title="Close scores"><svg aria-hidden="true"><use href="#i-close"/></svg><span class="hud-label">Close</span><small class="hud-help-only">Back to map.</small></button></div><div id="scores"></div></section>
-          <section id="result" class="panel module" hidden><div class="card-overline"><span class="active-dot"></span>Final result</div><h2 id="winner"></h2><button id="reset" class="primary wide" hidden>Return to lobby<svg aria-hidden="true"><use href="#i-arrow"/></svg></button></section>
+
         </aside>
       </div>
       <details id="guide" class="guide" data-hud-panel="manual"><summary><span><svg aria-hidden="true"><use href="#i-relay"/></svg>Field manual</span><svg aria-hidden="true"><use href="#i-chevron"/></svg></summary><header class="hud-only hud-sheet-head"><div><h2>Field manual</h2><p class="hud-help-only">Find the rules for each command.</p></div><button type="button" class="hud-close" data-hud-close="manual" aria-label="Close field manual" title="Close field manual"><svg aria-hidden="true"><use href="#i-close"/></svg><span class="hud-label">Close</span><small class="hud-help-only">Back to map.</small></button></header><div class="guide-body"><div class="focus-only command-manual-note"><h3>Issue an order</h3><p>Tap a relay on the map. Send half the squads from your selected site with the route button, or choose Send all in Move. Switch to Windows to arrange several panels at once.</p></div><div class="hud-only hud-manual-note hud-window-manual"><button type="button" id="hud-reset-layout" class="secondary" title="Restore the default positions and sizes of all windows"><svg aria-hidden="true"><use href="#i-reset"/></svg>Reset window positions</button><h3>Arrange your windows</h3><p>Drag the dotted title to move a window. Drag its striped corner to resize, or double-tap the corner to fit its contents. Use arrow keys on either handle, or press Enter on the corner to fit. Swipe the contents or drag the side grip to scroll.</p></div><div id="hud-screen-slot" class="hud-only"></div><div class="hud-only hud-manual-note hud-window-manual"><h3>Keep a panel open</h3><p>Pin a panel with its pushpin, or double-tap its dock button. Tap a pinned button to return to that panel. Close it with the ×. Your device remembers the layout.</p></div><div><h3>Build your squad</h3><p>Your home base earns credits. Spend them to train squads, or upgrade income and training to prepare for a longer match.</p></div><div id="mining-guide" hidden><h3>Run your mining fleet</h3><p>Your base earns 0.30 credits per second. Your first rig brings another 12 credits home every 30 seconds. Buy more rigs, enlarge their cargo holds, or fit faster drives. Rigs already out finish their current trips at the original speed and payout.</p></div><div><h3>Capture a relay</h3><p>Choose a base or relay you own as From, then choose a relay as To. Send more squads than its defenses can stop. Your route stays selected for another order.</p></div><div id="combat-guide" hidden><h3>Strike and fortify</h3><p>Fire a missile at an enemy or neutral relay to weaken it. Research increases its damage. Build a wall at a relay you own to absorb five damage from approaching squads or missiles. You can rebuild once the wall is gone.</p><p id="turret-guide" hidden>Each relay you own can mount one turret alongside its wall. The turret fires automatically on approaching enemy squads. Capturing the relay removes its turret.</p></div><div><h3>Hold the basin</h3><p>Only squads can capture a relay. Each relay you hold earns charge. <span id="surge-guide" hidden>Watch for the 15-second surge warning. From 1:00 to 1:30, the marked relay earns double charge for its current owner.</span> Reach 100 first, or have the most charge when nine minutes run out.</p></div></div></details>

@@ -65,6 +65,8 @@
   const seenImpacts = new Set()
   let boardNeedsBaseline = true
   const atlas = window.BasinAtlas.mount(byId("atlas"), {onSelect: chooseNode})
+  const debrief = window.BasinDebrief.mount(byId("result"))
+  let mapPlaceholder = null
   const battle = window.BattleControls.mount({
     storage,
     onToolChange() {
@@ -414,12 +416,33 @@
       tableCallout = {message:player.name+action+site.name,until:Date.now()+4500}
     }
   }
+  function setFinalMap(ended) {
+    const field = byId("field-map")
+    if (ended && !mapPlaceholder) {
+      mapPlaceholder = document.createComment("tactical map")
+      field.before(mapPlaceholder)
+      byId("debrief-map-slot").append(field)
+      if (mapZoomed) setMapZoom(false)
+      requestAnimationFrame(() => {
+        if (state?.phase !== "ended") return
+        const heading = byId("winner")
+        heading.tabIndex = -1
+        heading.focus({preventScroll:true})
+      })
+    } else if (!ended && mapPlaceholder) {
+      mapPlaceholder.replaceWith(field)
+      mapPlaceholder = null
+      byId("debrief-map").open = false
+      debrief.clear()
+    }
+  }
   function setPage(phase) {
     for (const key of ["lobby","playing","ended"]) document.body.classList.toggle(key, phase === key)
     const joined = Boolean(me())
     const lobby = phase === "lobby"
     const ended = phase === "ended"
     battle.setMatch(canOrder() ? state.match.matchId : null)
+    setFinalMap(ended)
     const canExpand = document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen
     show("fullscreen",Boolean(canExpand && (isBoard || canOrder())))
     if (isBoard) {
@@ -455,10 +478,10 @@
     show("mining-guide",state.phase === "lobby" ? state.rulesVersion >= 7 : Boolean(state.private?.mining || state.match?.miningConvoys?.length))
     show("surge-guide",state.rulesVersion >= 5 || Boolean(state.match && "surge" in state.match))
     show("map-zoom",!isBoard)
-    if (!canOrder()) show("scores-card",!lobby)
+    if (!canOrder()) show("scores-card",!lobby && !ended)
     show("result",ended)
-    if (!canOrder()) show("guide",!isBoard)
-    show("telemetry",!lobby)
+    if (!canOrder()) show("guide",!isBoard && !ended)
+    show("telemetry",!lobby && !ended)
     show("host-lobby",lobby && control)
     show("reset",ended && control)
     show("join-form",!joined)
@@ -555,6 +578,10 @@
   function renderMatch() {
     const match = state.match
     if (!match) return
+    if (state.phase === "ended") {
+      debrief.update(match,me())
+      return
+    }
     const scores = [...match.players].sort((a,b) => b.score - a.score)
     const readout = (label,value) => '<div class="readout"><small>'+label+'</small><b>'+escape(value)+'</b></div>'
     const commander = match.players.find(player => player.id===me())
@@ -570,16 +597,6 @@
     else markup("scores",'<ul class="score-list">'+scores.map(player =>
       '<li>'+marker(player)+'<span class="score-name">'+escape(player.name)+(player.id===me() ? " (you)" : "")+
       '</span><b class="score-value">'+number(player.score)+'</b></li>').join("")+'</ul>')
-    if (state.phase === "ended") {
-      if (teams) {
-        const winningIds = new Set(match.winners || [])
-        const victors = teams.filter(team => team.members.some(p => winningIds.has(p.id)))
-        write("winner",victors.length === 1 ? victors[0].name+" wins" : teams.map(team => team.name).join(" and ")+" tie")
-      } else {
-        const winner = match.players.find(player => player.id === match.winner)
-        write("winner",winner ? winner.name + " wins" : "Draw on charge")
-      }
-    }
     if (canOrder()) renderOrders()
   }
   function renderSurge() {

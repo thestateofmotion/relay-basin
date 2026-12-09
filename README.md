@@ -83,6 +83,12 @@ Once per match, one randomly chosen relay surges. At 45 seconds the phones and p
 
 A local Wi-Fi game stays in memory until the host process closes. Online rooms save the roster and match in a Cloudflare Durable Object.
 
+## After the match
+
+Your phone opens on your own operations. See how many squads you trained and sent, how many missiles you launched, how much ore your rigs delivered in credits, and how many relays you captured. Taking back a lost relay counts as another capture. **Relays held at finish** shows how many you kept.
+
+The projector opens on totals for the whole field. Choose any commander to inspect their contribution. **Charge over time** follows each commander in free-for-all or each team's pooled score in 2v2. Open **Score history** for the numbers or **Final battlefield** to see who held each relay. Rounds started before reporting was added show their final standings and territory.
+
 ## Run your own online copy
 
 From the game folder, use Node.js 22.12 or newer and a Cloudflare account with Workers and Durable Objects. The Worker serves the phone and projector pages. Each room runs its own copy of the same game engine as the local server.

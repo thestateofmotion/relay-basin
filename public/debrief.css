@@ -1,0 +1,207 @@
+/* Post-match field report. Terrain and live controls keep their in-game layouts. */
+body.ended {
+  --report-floor:#101b1b;--report-card:#192724;--report-rule:#40514a;
+  --report-text:#f2f2df;--report-muted:#c0cbbd;--report-quiet:#a5b6a9;--report-gold:#edd99b;
+  background:radial-gradient(ellipse at 70% 0,#273931 0,transparent 55%),var(--report-floor);
+  color:var(--report-text)
+}
+body.ended .intro,body.ended .layout,body.ended #guide {display:none}
+body.ended .shell {max-width:1512px;padding:0 clamp(12px,3.8vw,62px) 24px}
+body.ended .masthead {height:56px;border-color:#384a42}
+body.ended .mast-tag {color:#a8b9ad}
+body.ended #result {
+  --winner-color:#ddc887;display:grid;gap:12px;max-width:none;width:100%;
+  margin:16px auto 0;padding:0;border:0;background:transparent;color:var(--report-text)
+}
+.ended .debrief-hero {
+  position:relative;isolation:isolate;overflow:hidden;display:flex;align-items:center;
+  min-height:clamp(180px,16vw,235px);padding:clamp(16px,1.85vw,30px) clamp(17px,2.5vw,40px);
+  border:1px solid #64716a;border-radius:10px;background-color:#233732;
+  background-image:linear-gradient(90deg,#142720 0%,#172b24e3 31%,#192b25ad 51%,#172a221f 79%),
+    linear-gradient(0deg,#1a241e80 0%,transparent 48%),url('/basin-dusk.webp');
+  background-size:cover;background-position:center,center,66% 55%
+}
+.ended .debrief-hero::before {
+  content:"";position:absolute;top:0;left:0;bottom:0;width:4px;background:var(--winner-color);pointer-events:none
+}
+.ended .debrief-outcome {width:min(72%,860px);min-width:0}
+.ended .debrief-brow {display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.ended .debrief-artwork {
+  flex:none;display:grid;place-items:center;width:43px;height:32px;border:1px solid #829078;
+  border-radius:4px;overflow:hidden;background:#263c31
+}
+.ended #debrief-art {display:block;width:100%;height:100%}
+.ended .debrief-kicker {color:var(--report-gold);font:650 11px/1.3 var(--mono);text-transform:uppercase;letter-spacing:.13em}
+body.ended #result #winner {
+  color:#f7f5df;font:730 clamp(38px,4.8vw,73px)/1.02 'Segoe UI',system-ui,sans-serif;
+  letter-spacing:-.061em;text-wrap:balance;overflow-wrap:anywhere;text-shadow:0 1px 6px #14231b55
+}
+.ended .debrief-summary {margin-top:6px;color:#edf0db;font:500 clamp(14px,1.3vw,19px)/1.4 system-ui,sans-serif;text-wrap:pretty}
+.ended .debrief-foot {display:flex;align-items:center;flex-wrap:wrap;gap:6px 15px;margin-top:12px}
+.ended .debrief-meta {display:flex;align-items:center;flex-wrap:wrap;gap:5px 8px;color:#c9d5c3;font:600 12px/1.4 var(--mono)}
+.ended .debrief-meta:empty {display:none}
+.ended #result #reset {
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:39px;
+  margin:0;padding:7px 11px;border:1px solid #d2d6a0;border-radius:5px;background:#dae4ad;color:#16261e;
+  font:700 13px/1.15 system-ui,sans-serif
+}
+.ended #reset svg {width:15px;height:15px}
+.ended .debrief-grid {
+  display:grid;grid-template-columns:minmax(0,1.62fr) minmax(255px,.88fr);
+  grid-template-areas:"chart ranks" "stats stats";align-items:stretch;gap:12px
+}
+.ended .debrief-chart-card {grid-area:chart}
+.ended .debrief-ranks-card {grid-area:ranks}
+.ended .debrief-stats-card {grid-area:stats}
+.ended .debrief-grid:not(:has(#debrief-chart-card:not([hidden]))) {
+  grid-template-columns:minmax(260px,1fr) minmax(0,1.35fr);grid-template-areas:"ranks stats"
+}
+.ended .debrief-card {
+  min-width:0;padding:clamp(13px,1.45vw,22px);border:1px solid var(--report-rule);
+  border-radius:8px;background:var(--report-card)
+}
+.ended .debrief-card-head {display:flex;align-items:center;gap:8px;min-width:0}
+.ended .debrief-card-head>svg {width:19px;height:19px;color:var(--report-gold);stroke-width:1.6}
+body.ended #result .debrief-card-head>h2 {
+  color:var(--report-text);font:680 clamp(19px,1.65vw,26px)/1.12 'Segoe UI',system-ui,sans-serif;
+  letter-spacing:-.041em;overflow-wrap:anywhere
+}
+.ended .debrief-figure {margin:8px 0 0}
+.ended #debrief-chart {
+  display:block;width:100%;height:205px;min-width:0;
+  overflow:visible;fill:none;stroke:none
+}
+.ended .debrief-legend {display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;margin:6px 0 0;padding:0;list-style:none}
+.ended .debrief-legend li {display:inline-flex;align-items:center;gap:5px;max-width:100%;color:#e1e7d7;font:600 12px/1.3 system-ui,sans-serif;overflow-wrap:anywhere}
+.ended .debrief-legend-line {display:inline-block;flex:none;width:19px;height:9px}
+.ended .debrief-legend small {color:var(--report-muted);font:600 10px/1.2 var(--mono)}
+.ended .debrief-moments {margin-top:8px;color:#dce4cc;font:550 13px/1.35 system-ui,sans-serif}
+.ended .debrief-data {margin-top:7px}
+.ended .debrief-data summary,.ended .debrief-map summary {
+  display:flex;align-items:center;gap:7px;cursor:pointer;list-style:none;user-select:none
+}
+.ended :is(.debrief-data,.debrief-map)>summary::-webkit-details-marker {display:none}
+.ended .debrief-data summary {width:max-content;min-height:30px;color:#bbcabc;font:600 12px/1.2 system-ui,sans-serif}
+.ended .debrief-data summary svg {width:12px;height:12px}
+.ended .debrief-data[open] summary>svg,.ended .debrief-map[open] .debrief-chevron {transform:rotate(180deg)}
+.ended #debrief-history-table {max-width:100%;max-height:235px;overflow:auto;scrollbar-color:#647969 #182620}
+.ended #debrief-history-table table {width:100%;border-collapse:collapse;text-align:left;white-space:nowrap;font:500 12px/1.3 var(--mono)}
+.ended #debrief-history-table :is(th,td) {padding:6px 7px 6px 0;border-bottom:1px solid #3e5046}
+.ended #debrief-history-table thead th {position:sticky;top:0;z-index:1;background:var(--report-card);color:#c1d3bf}
+.ended .debrief-standings {list-style:none;margin:9px 0 0;padding:0}
+.ended .debrief-rank {
+  display:grid;grid-template-columns:2.1ch minmax(0,1fr) auto;align-items:center;gap:9px;min-height:35px;
+  padding:6px 0;border-bottom:1px solid #374a40
+}
+.ended .debrief-rank:last-child {border-bottom:0}
+.ended .debrief-rank-place {color:#acbcae;font:600 13px/1 var(--mono);font-variant-numeric:tabular-nums}
+.ended .debrief-rank-name {min-width:0;padding-left:9px;border-left:3px solid var(--series-color,#97ab91);color:#e5ecdd;font:650 15px/1.2 system-ui,sans-serif;overflow-wrap:anywhere}
+.ended .debrief-members {display:block;margin-top:3px;color:var(--report-muted);font:500 12px/1.25 system-ui,sans-serif}
+.ended .debrief-rank-score {color:#f1efd5;font:700 18px/1 var(--mono);letter-spacing:-.045em;font-variant-numeric:tabular-nums}
+.ended .debrief-rank:first-child .debrief-rank-place {color:var(--report-gold)}
+.ended .debrief-stat-head {display:flex;justify-content:space-between;align-items:center;gap:12px}
+.ended .debrief-commander {display:flex;align-items:center;gap:7px;min-width:0;max-width:55%;margin:0;color:var(--report-muted);font:600 12px/1.25 system-ui,sans-serif}
+.ended #debrief-selector {max-width:100%;min-width:0;min-height:36px;margin:0;padding:4px 6px;border:1px solid #5a6f5d;border-radius:5px;background:#24372c;color:#f0f2df;font:650 13px/1.3 system-ui,sans-serif}
+.ended .debrief-stats {
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,118px),1fr));
+  gap:9px 16px;margin:13px 0 0;padding:10px 0 0;border-top:1px solid #415246
+}
+.ended .debrief-stats>div {min-width:0;display:flex;flex-direction:column-reverse;align-items:flex-start;justify-content:flex-end;gap:4px}
+.ended .debrief-stats dt {color:#c7d3c3;font:600 12px/1.3 system-ui,sans-serif}
+.ended .debrief-stats dd {margin:0;color:#ebeccc;font:650 clamp(25px,2.1vw,33px)/1 var(--mono);letter-spacing:-.06em}
+.ended .debrief-map {margin:0;border:1px solid var(--report-rule);border-radius:7px;overflow:hidden;background:#192822}
+.ended .debrief-map summary {min-height:42px;padding:8px 13px;color:#dde7d6;font:650 14px/1.3 system-ui,sans-serif}
+.ended .debrief-map summary>svg {width:17px;height:17px;color:#b9c9b0}
+.ended .debrief-map summary .debrief-chevron {margin-left:auto;width:14px;height:14px}
+.ended #debrief-map-slot #field-map {
+  position:relative;top:0;display:block;width:100%;margin:0;border:0;border-top:1px solid #4b5c50;border-radius:0
+}
+.ended #debrief-map-slot .panel-bar h2,.ended #debrief-map-slot #map-status {display:none}
+.ended #debrief-map-slot .panel-bar {min-height:0;padding:5px 9px;justify-content:flex-end}
+.ended #debrief-map-slot .map-window {width:100%}
+.ended #debrief-map-slot .map-frame {height:auto;aspect-ratio:1.72}
+.ended #debrief-map-slot .map-foot {min-height:32px;padding:6px 12px}
+body.board.ended .shell {width:100%;min-height:100dvh;height:auto;max-width:none;padding:0 clamp(12px,2.1vw,38px) 12px;display:block}
+body.board.ended main {display:block}
+body.board.ended #result {margin-top:9px;gap:9px}
+body.board.ended .masthead {height:43px}
+body.board.ended .debrief-hero {min-height:clamp(148px,21vh,230px);padding-block:13px}
+body.board.ended #winner {font-size:clamp(40px,5.1vw,83px)}
+body.board.ended .debrief-grid {gap:9px}
+body.board.ended .debrief-rank-name {font-size:clamp(16px,1.46vw,25px)}
+body.board.ended .debrief-rank-score {font-size:clamp(20px,1.8vw,31px)}
+body.board.ended .debrief-rank {min-height:32px;padding-block:4px}
+body.board.ended #debrief-chart {height:clamp(153px,24vh,225px)}
+body.board.ended .debrief-legend li {font-size:clamp(13px,1vw,18px)}
+body.board.ended #debrief-map-slot .panel-bar,body.board.ended #debrief-map-slot .map-foot {display:none}
+@media (max-width:700px) {
+  body.ended .shell {padding-inline:max(10px,env(safe-area-inset-left));padding-bottom:max(12px,env(safe-area-inset-bottom))}
+  body.ended .masthead {height:47px}
+  body.ended #result {margin-top:9px;gap:8px}
+  .ended .debrief-hero {min-height:176px;padding:13px 14px;background-position:center,center,71% center}
+  .ended .debrief-outcome {width:92%}
+  body.ended #result #winner {font-size:clamp(34px,9vw,53px)}
+  .ended .debrief-summary {font-size:14px}
+  .ended .debrief-meta {font-size:11px}
+  .ended .debrief-foot {gap:6px 10px;margin-top:8px}
+  .ended .debrief-grid,.ended .debrief-grid:not(:has(#debrief-chart-card:not([hidden]))) {grid-template-columns:minmax(0,1fr);grid-template-areas:"stats" "chart" "ranks";gap:8px}
+  .ended .debrief-grid:not(:has(#debrief-chart-card:not([hidden]))) {grid-template-areas:"stats" "ranks"}
+  .ended .debrief-card {padding:12px}
+  .ended .debrief-stat-head {align-items:flex-start;gap:7px;flex-wrap:wrap}
+  .ended .debrief-commander {max-width:100%;min-height:36px}
+  .ended .debrief-stats {grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 8px;margin-top:7px;padding-top:9px}
+  .ended .debrief-stats dt {font-size:11px}
+  .ended .debrief-stats dd {font-size:23px}
+  .ended .debrief-figure {margin-top:7px}
+  .ended #debrief-chart {height:170px}
+  .ended .debrief-legend {gap:4px 7px}
+  .ended .debrief-data summary {min-height:35px}
+  .ended .debrief-rank {min-height:37px}
+}
+@media (max-height:650px) and (min-width:701px) {
+  body.board.ended .debrief-hero {min-height:118px;padding:9px 16px}
+  body.board.ended #result #winner {font-size:clamp(30px,4vw,54px)}
+  body.board.ended .debrief-brow {margin-bottom:3px}
+  body.board.ended .debrief-artwork {width:32px;height:23px}
+  body.board.ended .debrief-summary {margin-top:2px}
+  body.board.ended .debrief-foot {margin-top:5px}
+  body.board.ended .debrief-card {padding:10px 13px}
+  body.board.ended .debrief-rank {min-height:27px;padding-block:3px}
+}
+
+.ended .debrief-rank-name .debrief-bot {display:inline-block;margin:0 0 0 6px;vertical-align:middle;color:#bdcdbb;font:650 9px/1.2 var(--mono);letter-spacing:.03em}
+.ended .debrief-rank.is-inspected .debrief-rank-name {color:#fff3bf}
+.ended .debrief-legend .is-inspected span {text-decoration:underline;text-decoration-color:var(--series-color);text-underline-offset:3px}
+@media (min-width:701px) {
+  .ended .debrief-grid:has(#debrief-chart-card:not([hidden])) {grid-template-areas:"chart ranks" "stats ranks"}
+  .ended .debrief-grid:has(#debrief-chart-card:not([hidden])):not(:has(.debrief-rank:nth-child(5))) {grid-template-areas:"chart ranks" "chart stats"}
+  .ended .debrief-stats {grid-template-columns:repeat(auto-fit,minmax(min(100%,84px),1fr));gap:9px}
+  body.board.ended .debrief-card {padding:clamp(10px,1.05vw,17px)}
+  body.board.ended .debrief-rank {min-height:clamp(32px,5.3vh,49px)}
+}
+@media (max-width:700px) {
+  .ended .debrief-hero {background-image:linear-gradient(90deg,#152820ee 4%,#172b24c9 45%,#192b2552 100%),linear-gradient(0deg,#17251fe6,transparent 80%),url('/basin-dusk.webp')}
+}
+
+.ended #result #winner:focus {outline:none}
+.ended #debrief-stats-card {container:operations / inline-size}
+@container operations (max-width:425px) {
+  .ended .debrief-stat-head {display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
+  .ended .debrief-commander {max-width:100%}
+}
+@media (min-width:701px) and (max-height:760px) {
+  body.board.ended .masthead {height:39px}
+  body.board.ended #result {margin-top:6px;gap:7px}
+  body.board.ended .debrief-grid {gap:7px}
+  body.board.ended .debrief-hero {min-height:141px;padding:9px 23px}
+  body.board.ended #result #winner {font-size:clamp(40px,4.2vw,63px)}
+  body.board.ended .debrief-brow {margin-bottom:4px}
+  body.board.ended .debrief-artwork {width:35px;height:25px}
+  body.board.ended .debrief-summary {margin-top:3px}
+  body.board.ended .debrief-foot {margin-top:5px}
+  body.board.ended .debrief-card {padding:10px 12px}
+  body.board.ended #debrief-chart {height:clamp(136px,22vh,170px)}
+  body.board.ended .debrief-data {margin-top:3px}
+  body.board.ended .debrief-data summary {min-height:26px}
+  body.board.ended .debrief-stats {margin-top:7px;padding-top:7px}
+}
