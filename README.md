@@ -11,6 +11,8 @@ A real-time strategy game for up to eight commanders and a shared projector. Fiv
 
 Online rooms expire after about a week without activity.
 
+If you downloaded the ZIP, extract it and open `public/online.html`. Choose **Play online** to reach the live game.
+
 ## Host a game on local Wi-Fi
 
 1. On the Windows host PC, double-click **Play Relay Basin.cmd**. Keep its window open for the match. The launcher uses Node.js 18 or newer and all game assets are bundled.

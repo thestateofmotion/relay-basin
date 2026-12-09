@@ -20,7 +20,10 @@
     }
     return null
   }
-  const storage = hostStorage()
+  const hosted = location.protocol === "https:" || location.protocol === "http:"
+  document.getElementById("play-online").hidden = hosted
+  create.hidden = !hosted
+  const storage = hosted ? hostStorage() : null
   if (storage) {
     const id = storage.getItem("relay-basin.lastRoom")
     if (validId.test(id) && storage.getItem(hostKey(id))) {
