@@ -19,10 +19,28 @@
   const marker = player => '<i class="player-mark" style="--player:' + color(player.color) + '" aria-hidden="true"></i>'
   const number = value => Math.max(0, Math.floor(Number(value) || 0))
   const clock = seconds => Math.floor(seconds / 60) + ":" + String(number(seconds % 60)).padStart(2,"0")
-  const isBoard = location.pathname.replace(/\/+$/, "") === "/board"
-  const storageKey = "relay-basin.playerToken"
+  const room = location.pathname.match(/^\/r\/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})(?:\/(board))?\/?$/i)
+  const roomId = room?.[1].toLowerCase()
+  const roomPath = roomId ? "/r/"+roomId : ""
+  const isBoard = room ? room[2] === "board" : location.pathname.replace(/\/+$/, "") === "/board"
+  const storagePrefix = roomId ? "relay-basin.room."+roomId+"." : "relay-basin."
+  const storageKey = storagePrefix+"playerToken"
   let token = ""
-  try { token = isBoard ? "" : localStorage.getItem(storageKey) || "" } catch {}
+  let hostToken = ""
+  let storage
+  if (!isBoard) {
+    for (const type of ["localStorage","sessionStorage"]) {
+      try {
+        const candidate = window[type]
+        candidate.setItem("relay-basin.storage-check","1")
+        candidate.removeItem("relay-basin.storage-check")
+        storage = candidate
+        break
+      } catch {}
+    }
+    token = storage?.getItem(storageKey) || ""
+    if (roomId) hostToken = storage?.getItem(storagePrefix+"hostToken") || ""
+  }
   let state = null
   let selectedFrom = null
   let selectedTo = null
@@ -42,13 +60,21 @@
   let boardNeedsBaseline = true
   const atlas = window.BasinAtlas.mount(byId("atlas"), {onSelect: chooseNode})
   document.body.classList.toggle("board", isBoard)
+  document.body.classList.toggle("online-room",Boolean(roomId))
   document.body.classList.add("lobby")
+  byId("project-link").href = roomPath+"/board"
+  if (roomId) {
+    write("share-help",isBoard ? "Scan the code or open the invite link" : "Share this invite link with the other commanders.")
+    byId("join-qr").alt = "Scan to join this game"
+    document.title = "Relay Basin | Online game"
+  }
+  show("copy-invite",Boolean(roomId) && !isBoard)
   show("project-link", !isBoard)
   show("fullscreen", Boolean(isBoard && (document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen)))
   if (isBoard) {
     show("join-card", false)
     show("guide", false)
-    byId("join-qr").src = "/join-qr.svg"
+    byId("join-qr").src = roomPath+"/join-qr.svg"
     byId("page-desc").setAttribute("aria-live","polite")
     document.title = "Relay Basin | Projector"
   }
@@ -132,8 +158,8 @@
   function saveToken(value) {
     token = value || ""
     try {
-      if (token) localStorage.setItem(storageKey, token)
-      else localStorage.removeItem(storageKey)
+      if (token) storage?.setItem(storageKey, token)
+      else storage?.removeItem(storageKey)
     } catch {}
   }
   function markConnected(online) {
@@ -142,14 +168,17 @@
     const el = byId("connection")
     el.classList.toggle("online",online)
     el.classList.toggle("offline",!online)
-    el.lastChild.textContent = online ? "Local session" : "Reconnecting"
+    el.lastChild.textContent = online ? (roomId ? "Online session" : "Local session") : "Reconnecting"
   }
-  function headers() {
-    return token && !isBoard ? {"X-Player-Token":token} : {}
+  function headers(path) {
+    if (isBoard) return {}
+    const result = token ? {"X-Player-Token":token} : {}
+    if (hostToken && ["/api/state","/api/start","/api/reset"].includes(path)) result["X-Host-Token"] = hostToken
+    return result
   }
   async function request(path, body) {
     const controller = new AbortController()
-    const options = {cache:"no-store", headers:headers(), signal:controller.signal}
+    const options = {cache:"no-store", headers:headers(path), signal:controller.signal}
     if (body !== undefined) {
       options.method = "POST"
       options.headers["Content-Type"] = "application/json"
@@ -157,9 +186,13 @@
     }
     const deadline = setTimeout(() => controller.abort(),5500)
     try {
-      const response = await fetch(path, options)
+      const response = await fetch(roomPath+path, options)
       const data = await response.json()
-      if (!response.ok) throw new Error(data.error || "That action could not be completed.")
+      if (!response.ok) {
+        const error = new Error(data.error || "That action could not be completed.")
+        error.status = response.status
+        throw error
+      }
       return data
     } finally { clearTimeout(deadline) }
   }
@@ -179,8 +212,12 @@
       }
       restoreRoute()
       render()
-    } catch {
+    } catch (error) {
       if (requested === pollVersion && pending === revision) {
+        if (roomId && (error.status === 404 || error.status === 410)) {
+          document.body.classList.add("room-unavailable")
+          show("missing-room",true)
+        }
         markConnected(false)
         syncButtons()
       }
@@ -188,7 +225,7 @@
   }
   async function poll() {
     await refresh()
-    setTimeout(poll, document.hidden ? 1800 : state?.phase === "playing" ? 550 : 1050)
+    if (!document.body.classList.contains("room-unavailable")) setTimeout(poll, document.hidden ? 1800 : state?.phase === "playing" ? 550 : 1050)
   }
   async function perform(path, body, onSuccess) {
     if (isBoard || busy) return
@@ -233,7 +270,7 @@
     savedRoute = ""
     if (!matchId || !scope) return
     try {
-      const stored = JSON.parse(localStorage.getItem("relay-basin.route."+id))
+      const stored = JSON.parse(storage?.getItem(storagePrefix+"route."+id) || "null")
       if (stored?.matchId === matchId && stored.playerId === id) {
         selectedFrom = stored.from
         selectedTo = stored.to
@@ -246,7 +283,7 @@
     const serialized = JSON.stringify({playerId:me(),matchId,from:selectedFrom,to:selectedTo})
     if (serialized === savedRoute) return
     savedRoute = serialized
-    try { localStorage.setItem("relay-basin.route."+me(),serialized) } catch {}
+    try { storage?.setItem(storagePrefix+"route."+me(),serialized) } catch {}
   }
   function legalTarget(site) { return site && (site.kind === "relay" || site.owner === me()) }
   function chooseNode(id) {
@@ -374,7 +411,7 @@
     if (!byId("map-status").querySelector("i")) byId("map-status").prepend(document.createElement("i"))
     show("join-card",lobby && !isBoard)
     show("roster-card",lobby)
-    show("share-card",lobby && (isBoard || control) && Boolean(state.joinUrl))
+    show("share-card",lobby && (roomId || isBoard || control) && Boolean(state.joinUrl))
     show("orders-card",canOrder())
     show("back-to-orders",canOrder())
     show("map-scale",!canOrder())
@@ -396,7 +433,8 @@
     write("seat-count",roster.length + " / 8")
     write("join-title",joined ? "You're in, " + state.seat.name : "Take command")
     if (joined) {
-      markup("seat-status",'<p class="small">Your outpost is reserved. The match begins when the host starts.</p><button class="text-button" id="leave" type="button">Leave lobby</button>')
+      const reminder = state.canHost ? "Start the match below when everyone has joined." : "The match begins when the host starts."
+      markup("seat-status",'<p class="small">Your outpost is reserved. '+reminder+'</p><button class="text-button" id="leave" type="button">Leave lobby</button>')
     }
     markup("roster",roster.length ? '<ul class="roster-list">' + roster.map(player =>
       '<li>'+marker(player)+escape(player.name)+(player.id===me() ? " (you)" : "")+'</li>').join("")+'</ul>' :
@@ -404,7 +442,7 @@
     write("start-hint",!roster.length ? "A commander needs to join before launch." : roster.length === 1 ? "Solo launch adds three computer commanders." : "All joined commanders will play.")
     if (state.joinUrl) {
       try {
-        const url = new URL(state.joinUrl)
+        const url = roomId ? new URL(roomPath+"/",location.origin) : new URL(state.joinUrl)
         if (["http:","https:"].includes(url.protocol)) {
           const link = byId("join-url")
           link.href = url.href
@@ -605,6 +643,19 @@
   })
   byId("start").addEventListener("click",() => perform("/api/start",{}))
   byId("reset").addEventListener("click",() => perform("/api/reset",{}))
+  byId("copy-invite").addEventListener("click",async () => {
+    const link = byId("join-url")
+    try {
+      await navigator.clipboard.writeText(link.href)
+      notify("Invite link copied.")
+    } catch {
+      const range = document.createRange()
+      range.selectNodeContents(link)
+      const selection = window.getSelection()
+      if (selection) { selection.removeAllRanges(); selection.addRange(range) }
+      notify("Use Copy to share the selected room link.")
+    }
+  })
   byId("map-zoom").addEventListener("click",() => setMapZoom(!mapZoomed))
   byId("source").addEventListener("change",event => {
     selectedFrom = event.target.value

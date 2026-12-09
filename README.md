@@ -1,8 +1,17 @@
 # Relay Basin
 
-A local real-time strategy game for a table of 2–8 people. Five relays ring the interior of a 1280 × 760 archipelago. Each commander has a protected base. The shared map shows incoming squads, turret fire, relay ownership, charge and player pings. Each phone keeps its commander's spending and upgrades private.
+A real-time strategy game for up to eight commanders and a shared projector. Five relays ring a 1280 × 760 archipelago. Each commander has a protected base. The shared map shows incoming squads, turret fire, relay ownership, charge and player pings. Each phone keeps its commander's spending and upgrades private.
 
-## Set up the table
+## Play online from a phone
+
+1. Open [Relay Basin](https://relay-basin.old-frog-64fb.workers.dev/) and tap **Create game**. This browser gets the host controls. Enter your call sign and tap **Join match** to play from the same phone.
+2. Tap **Copy invite link** and share it with the other players. They can open it on any internet-connected phone or tablet.
+3. To put the full map on a projector, open the invite on the device driving the projector, then choose **Projector view**. The projected lobby also displays a QR code players can scan.
+4. When everyone has joined, tap **Start match** on the host phone. Starting solo adds three computer opponents. Cloudflare runs the match, so the host phone can close its tab and come back. Use the same browser to reclaim your seat and host controls.
+
+Online rooms expire after about a week without activity.
+
+## Host a game on local Wi-Fi
 
 1. On the Windows host PC, double-click **Play Relay Basin.cmd**. Keep its window open for the match. The launcher uses Node.js 18 or newer and all game assets are bundled.
 2. Connect the projector as an extended display. Open **Projector view** in the host lobby, move that tab to the projector, and choose **Fullscreen**. Keep the host lobby on the PC.
@@ -10,6 +19,8 @@ A local real-time strategy game for a table of 2–8 people. Five relays ring th
 4. Click **Start match** on the host PC. One human gets three practice bots. Two through eight humans play against each other. The host can run the game without taking a seat.
 
 The host controls are at `http://127.0.0.1:8741/`. The projector path is `/board`. The launcher prints the current Wi-Fi address. If phones cannot load it, check that the host and phones can reach one another on the same network. A guest Wi-Fi network can isolate its devices. If Windows asks about Node.js network access, the private network is the one used for this game.
+
+On a Mac or Linux computer with Node.js installed, open a terminal in the extracted game folder and run `node server.cjs`. Open the host address above in your browser. To download the source, choose **Code → Download ZIP** on GitHub or use the [direct ZIP download](https://github.com/thestateofmotion/relay-basin/archive/refs/heads/main.zip).
 
 ## Your first move
 
@@ -36,4 +47,16 @@ Select a built turret in the same panel to choose **Range** or **Rapid fire**. E
 
 Each held relay earns one charge every six seconds. Reach 100 charge first or lead when nine minutes run out. Tied scores at the finish share the result. After the match the host can return everyone to the lobby and start another round.
 
-A phone can refresh or return to the same address in the same browser to reclaim its seat. The host keeps the current game in memory until its process closes.
+A local Wi-Fi game stays in memory until the host process closes. Online rooms save the roster and match in a Cloudflare Durable Object.
+
+## Run your own online copy
+
+From the game folder, use Node.js 22.12 or newer and a Cloudflare account with Workers and Durable Objects. The Worker serves the phone and projector pages. Each room runs its own copy of the same game engine as the local server.
+
+```sh
+npx wrangler@4.161.0 dev
+```
+
+Open the local address printed by Wrangler. To publish to your own account, run `npx wrangler@4.161.0 login` and then `npx wrangler@4.161.0 deploy`. Wrangler prints your public game address.
+
+Run the engine tests with `node --test test/engine.test.cjs`. While Wrangler is running locally, `node scripts/check-room.mjs` checks an eight-player match and an isolated second room against the default address. You can also pass a game URL as its argument.

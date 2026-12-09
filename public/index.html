@@ -34,6 +34,7 @@
       <div class="header-actions"><span id="connection" class="connection mono"><i></i>Connecting</span><a href="/board" target="_blank" rel="noopener" class="head-action" id="project-link"><svg aria-hidden="true"><use href="#i-project"/></svg><span>Projector view</span></a><button class="head-action" type="button" id="fullscreen" aria-label="Toggle fullscreen" hidden><svg aria-hidden="true"><use href="#i-expand"/></svg><span>Fullscreen</span></button></div>
     </header>
     <main>
+      <section id="missing-room" class="panel module" hidden><h1>Room unavailable</h1><p class="small">Check the invite link with your host, or start a new game.</p><a href="/" class="primary">Back to Relay Basin</a></section>
       <div class="intro"><div><h1 id="page-title">Match lobby</h1><p id="page-desc">Upgrade your base and hold the relays. The first commander to 100 charge wins.</p></div><div class="telemetry" id="telemetry" hidden></div></div>
       <div class="layout">
         <section id="field-map" class="map-panel panel" aria-label="Tactical map">
@@ -49,7 +50,7 @@
             <div id="seat-status" hidden></div>
           </section>
           <section id="roster-card" class="panel module"><div class="split"><h2 class="card-title"><svg aria-hidden="true"><use href="#i-people"/></svg>Commanders</h2><span class="count mono" id="seat-count">0 / 8</span></div><div id="roster"></div><div id="host-lobby" hidden><button type="button" id="start" class="secondary wide"><svg aria-hidden="true"><use href="#i-play"/></svg>Start match</button><p id="start-hint" class="small"></p></div></section>
-          <section id="share-card" class="panel module" hidden><img class="qr" id="join-qr" alt="Scan to join on Wi-Fi" width="160" height="160"><h2 class="card-title"><svg aria-hidden="true"><use href="#i-wifi"/></svg>Join on your phone</h2><p class="small">Connect to the same Wi-Fi, then open</p><a id="join-url" class="join-address" href="/"></a></section>
+          <section id="share-card" class="panel module" hidden><img class="qr" id="join-qr" alt="Scan to join on Wi-Fi" width="160" height="160"><h2 class="card-title"><svg aria-hidden="true"><use href="#i-wifi"/></svg>Join on your phone</h2><p id="share-help" class="small">Connect to the same Wi-Fi, then open</p><a id="join-url" class="join-address" href="/"></a><button type="button" class="secondary wide" id="copy-invite" hidden>Copy invite link</button></section>
           <section id="orders-card" class="panel module" hidden>
             <div class="split"><h2 class="card-title">Command route</h2><a class="panel-link" href="#field-map"><svg aria-hidden="true"><use href="#i-map"/></svg>View map</a></div>
             <p class="small order-hint">Choose both ends here, or tap a map site to set To.</p>
