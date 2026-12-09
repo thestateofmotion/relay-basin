@@ -205,3 +205,129 @@ body.board.ended #debrief-map-slot .panel-bar,body.board.ended #debrief-map-slot
   body.board.ended .debrief-data summary {min-height:26px}
   body.board.ended .debrief-stats {margin-top:7px;padding-top:7px}
 }
+
+/* Spectator playback shares the report's chart and standings. */
+#debrief-replay-call {display:none}
+.ended #result #debrief-replay,.ended #result #debrief-skip {
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;margin:0;
+  border:1px solid #9cae97;border-radius:5px;background:#1d3029;color:#ecf1db;
+  font:700 13px/1.2 system-ui,sans-serif;cursor:pointer
+}
+.ended #result #debrief-replay {min-height:37px;padding:5px 9px}
+.ended #result #debrief-skip {min-height:39px;padding:6px 10px;white-space:nowrap}
+.ended #result :is(#debrief-replay,#debrief-skip):hover {border-color:#e2dba4;background:#35483a;color:#fff4c9}
+.ended #result :is(#debrief-replay,#debrief-skip):focus-visible {outline:3px solid #eff7ac;outline-offset:2px}
+.ended #result :is(#debrief-replay,#debrief-skip) svg {width:15px;height:15px}
+.ended #result[data-replay="playing"] {
+  --winner-color:#e5bd72
+}
+.ended #result[data-replay="playing"] :is(.debrief-artwork,.debrief-foot,#debrief-summary,#debrief-moments,#debrief-data,#debrief-map,#debrief-stats-card) {display:none}
+.ended #result[data-replay="playing"] .debrief-hero {
+  display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;
+  gap:clamp(12px,3vw,48px);border-color:#6f7966
+}
+.ended #result[data-replay="playing"] .debrief-outcome {width:auto}
+.ended #result[data-replay="playing"] .debrief-brow {margin:0 0 7px}
+.ended #result[data-replay="playing"] .debrief-kicker {display:flex;align-items:center;gap:6px}
+.ended #result[data-replay="playing"] .debrief-kicker::before {
+  content:"";width:0;height:0;border-style:solid;border-width:4px 0 4px 7px;border-color:transparent transparent transparent #dfbd7b
+}
+.ended #result[data-replay="playing"] #debrief-replay-call:not(:empty) {
+  display:block;margin-top:6px;color:#e8eddb;font:600 clamp(14px,1.4vw,21px)/1.25 system-ui,sans-serif;
+  overflow-wrap:anywhere
+}
+.ended .debrief-playback {
+  align-self:center;width:clamp(292px,30vw,440px);max-width:100%;padding:12px 14px;
+  border:1px solid #768372;border-radius:7px;background:#162820ed;box-shadow:0 2px 13px #13201633
+}
+.ended .replay-timers {display:grid;grid-template-columns:minmax(71px,1fr) minmax(66px,.8fr) auto;gap:10px;align-items:center}
+.ended .replay-timers>div {min-width:0;display:grid;gap:3px}
+.ended .replay-timers>div>span {color:#c1d0be;font:650 12px/1.2 system-ui,sans-serif}
+.ended .replay-timers :is(time,strong) {
+  display:block;color:#f5efd8;font:700 clamp(25px,2.55vw,40px)/1 var(--mono);
+  letter-spacing:-.055em;font-variant-numeric:tabular-nums;white-space:nowrap
+}
+.ended .replay-timers .replay-countdown {padding-left:10px;border-left:1px solid #536651}
+.ended .replay-countdown strong {color:#f0d28c}
+.ended #debrief-replay-progress {
+  display:block;appearance:none;-webkit-appearance:none;width:100%;height:5px;margin-top:11px;
+  overflow:hidden;border:0;border-radius:2px;background:#405242;color:#dbc887;accent-color:#dbc887
+}
+.ended #debrief-replay-progress::-webkit-progress-bar {border-radius:2px;background:#405242}
+.ended #debrief-replay-progress::-webkit-progress-value {border-radius:2px;background:#dbc887}
+.ended #debrief-replay-progress::-moz-progress-bar {border-radius:2px;background:#dbc887}
+body.board.ended #result[data-replay="playing"] .debrief-grid:has(#debrief-chart-card) {
+  grid-template-areas:"chart ranks";grid-template-columns:minmax(0,1.65fr) minmax(285px,1fr);align-items:stretch
+}
+body.board.ended #result[data-replay="playing"] .debrief-card {padding:clamp(12px,1.45vw,22px)}
+body.board.ended #result[data-replay="playing"] #debrief-chart {height:clamp(200px,34vh,335px)}
+body.board.ended #result[data-replay="playing"] .debrief-standings {margin-top:10px}
+body.board.ended #result[data-replay="playing"] .debrief-rank {
+  min-height:clamp(36px,6.2vh,62px);border-bottom-color:#45554a
+}
+body.board.ended #result[data-replay="playing"] .debrief-rank[data-leading="true"] {
+  background:#2d3d2e;border-radius:3px;box-shadow:5px 0 #2d3d2e,-5px 0 #2d3d2e
+}
+body.board.ended #result[data-replay="playing"] .debrief-rank[data-leading="true"] .debrief-rank-place {color:var(--report-gold)}
+body.board.ended #result[data-replay="playing"] .debrief-rank-score {font-size:clamp(24px,2vw,34px)}
+body.board.ended #result[data-replay="playing"] .debrief-legend {gap:5px 12px;margin-top:9px}
+@media (max-width:700px) {
+  body.board.ended #result[data-replay="playing"] .debrief-grid:has(#debrief-chart-card) {grid-template-areas:"chart" "ranks";grid-template-columns:minmax(0,1fr)}
+  .ended #result[data-replay="playing"] .debrief-hero {grid-template-columns:minmax(0,1fr);gap:10px;padding:12px 13px}
+  .ended #result[data-replay="playing"] .debrief-brow {margin-bottom:4px}
+  .ended #result[data-replay="playing"] .debrief-playback {width:100%;padding:8px 10px}
+  .ended #result[data-replay="playing"] .replay-timers {gap:7px;grid-template-columns:1fr .9fr auto}
+  .ended #result[data-replay="playing"] .replay-timers>div>span {font-size:11px}
+  .ended #result[data-replay="playing"] .replay-timers :is(time,strong) {font-size:25px}
+  .ended #result[data-replay="playing"] #debrief-replay-progress {height:4px;margin-top:8px}
+  body.board.ended #result[data-replay="playing"] #debrief-chart {height:164px}
+  body.board.ended #result[data-replay="playing"] .debrief-rank {min-height:37px}
+}
+@media (min-width:701px) and (max-height:560px) {
+  body.board.ended #result[data-replay="playing"] .debrief-hero {min-height:98px}
+  body.board.ended #result[data-replay="playing"] .debrief-playback {padding-block:7px}
+  body.board.ended #result[data-replay="playing"] #debrief-chart {height:150px}
+  body.board.ended #result[data-replay="playing"] .debrief-card {padding:9px 12px}
+  body.board.ended #result[data-replay="playing"] .debrief-rank {min-height:25px;padding-block:2px}
+}
+@media (max-width:700px) and (max-height:850px) {
+  body.board.ended #result[data-replay="playing"] .debrief-hero {min-height:0;gap:7px;padding:8px 12px}
+  body.board.ended #result[data-replay="playing"] .debrief-brow {margin-bottom:2px}
+  body.board.ended #result[data-replay="playing"] #debrief-replay-call {margin-top:3px}
+  body.board.ended #result[data-replay="playing"] .debrief-playback {padding:6px 8px}
+  body.board.ended #result[data-replay="playing"] .debrief-card {padding:8px 10px}
+  body.board.ended #result[data-replay="playing"] #debrief-chart {height:145px}
+  body.board.ended #result[data-replay="playing"] .debrief-legend {gap:2px 8px;margin-top:4px}
+  body.board.ended #result[data-replay="playing"] .debrief-rank {min-height:29px;padding-block:2px}
+  body.board.ended #result[data-replay="playing"] .debrief-rank-score {font-size:21px}
+  body.board.ended #result[data-replay="playing"] .debrief-standings {margin-top:5px}
+}
+@media (min-width:701px) and (max-height:420px) {
+  body.board.ended #result[data-replay="playing"] .debrief-hero {min-height:75px;padding:5px 14px;gap:12px}
+  body.board.ended #result[data-replay="playing"] .debrief-brow {margin-bottom:2px}
+  body.board.ended #result[data-replay="playing"] #winner {font-size:29px}
+  body.board.ended #result[data-replay="playing"] #debrief-replay-call {margin-top:2px}
+  body.board.ended #result[data-replay="playing"] .debrief-playback {padding:5px 8px}
+  body.board.ended #result[data-replay="playing"] #debrief-replay-progress {margin-top:5px}
+  body.board.ended #result[data-replay="playing"] .debrief-card {padding:6px 10px}
+  body.board.ended #result[data-replay="playing"] #debrief-chart {height:124px}
+  body.board.ended #result[data-replay="playing"] .debrief-standings {margin-top:4px}
+  body.board.ended #result[data-replay="playing"] .debrief-rank {min-height:23px;padding-block:1px}
+  body.board.ended #result[data-replay="playing"] .debrief-rank-name {font-size:15px}
+  body.board.ended #result[data-replay="playing"] .debrief-rank-score {font-size:19px}
+  body.board.ended #result[data-replay="playing"] .debrief-legend {margin-top:4px;gap:3px 9px}
+}
+@media (prefers-reduced-motion:no-preference) {
+  body.board.ended #result[data-replay="results"][data-replay-reveal="true"] .debrief-outcome {
+    animation:debrief-result-reveal 300ms ease-out both
+  }
+  @keyframes debrief-result-reveal {
+    from {opacity:.4;transform:translateY(5px)}
+    to {opacity:1;transform:translateY(0)}
+  }
+}
+@media (prefers-reduced-motion:reduce) {
+  .ended #result[data-replay="playing"] :is(.debrief-rank,#debrief-chart,#debrief-replay-progress) {transition:none;animation:none}
+}
+
+.ended #result[data-replay="playing"] .debrief-hero::before {background:#e5bd72}

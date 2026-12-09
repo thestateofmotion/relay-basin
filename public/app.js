@@ -65,7 +65,7 @@
   const seenImpacts = new Set()
   let boardNeedsBaseline = true
   const atlas = window.BasinAtlas.mount(byId("atlas"), {onSelect: chooseNode})
-  const debrief = window.BasinDebrief.mount(byId("result"))
+  const debrief = window.BasinDebrief.mount(byId("result"), {projector:isBoard})
   let mapPlaceholder = null
   const battle = window.BattleControls.mount({
     storage,

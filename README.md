@@ -87,7 +87,9 @@ A local Wi-Fi game stays in memory until the host process closes. Online rooms s
 
 Your phone opens on your own operations. See how many squads you trained and sent, how many missiles you launched, how much ore your rigs delivered in credits, and how many relays you captured. Taking back a lost relay counts as another capture. **Relays held at finish** shows how many you kept.
 
-The projector opens on totals for the whole field. Choose any commander to inspect their contribution. **Charge over time** follows each commander in free-for-all or each team's pooled score in 2v2. Open **Score history** for the numbers or **Final battlefield** to see who held each relay. Rounds started before reporting was added show their final standings and territory.
+The projector replays the charge race before revealing the winner. Watch the graph draw and the standings change with each recorded score. Free-for-all follows individual commanders, and 2v2 follows each team's pooled charge. You can skip to the result or play the replay again. Phones show their stats immediately, and projectors set to reduced motion open on the result.
+
+After the reveal, the projector shows totals for the whole field. Choose any commander to inspect their contribution, open **Score history** for the numbers, or open **Final battlefield** to see who held each relay. Rounds started before reporting was added show their final standings and territory.
 
 ## Run your own online copy
 
