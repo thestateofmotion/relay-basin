@@ -26,7 +26,9 @@ On a Mac or Linux computer with Node.js installed, open a terminal in the extrac
 
 ## Your first move
 
-When the match starts, the battlefield fills your screen. Tap **Move**, **Train**, **Strike**, or **Upgrades** along the edge to open that command. Close its panel to see the whole field again. **Scores** shows the standings, and the field manual holds the rules.
+When you first play, **Move** and **Upgrades** are both pinned open. Open **Train** or **Strike** alongside them, give an order, or tap the map and your other panels stay in place. Tap a panel's pin or double-tap its dock button to pin or unpin it. A single tap on a pinned command brings it into view. **Close** removes just that panel. Your browser remembers the layout for the next match.
+
+The numbers along the edge show squads at your selected source, training batches you can afford, missile launches you can afford, and available upgrades. A funded strike changes to **ready** when you select a valid target. **Scores** shows the standings, and the field manual holds the rules.
 
 Use **Control detail** to choose how much the buttons show. **Icons** keeps the dock compact, **Labels** adds the command names, and **Help** explains what each command does. The browser remembers this setting across matches.
 

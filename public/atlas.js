@@ -174,6 +174,101 @@
     }
   }
 
+  // Continuous elevation colors, from the deep channel through the tidal shelf to upland grass.
+  const colorStops=[
+    [-.62,11,35,50],[-.44,17,54,69],[-.33,23,69,81],[-.23,31,88,96],
+    [-.14,47,112,112],[-.075,73,137,127],[-.026,120,163,141],
+    [.012,163,169,131],[.040,185,173,122],[.095,148,156,102],
+    [.19,124,146,90],[.40,111,140,84],[.62,136,148,99],[.85,162,163,120],[1.1,171,165,126]
+  ];
+  const terrainRamp=new Uint8Array(1024*3);
+  const colorScale=1023/(1.1+.62);
+  for(let i=0,stop=0;i<1024;i++) {
+    const h=i/colorScale-.62;
+    while(stop<colorStops.length-2 && h>colorStops[stop+1][0]) stop++;
+    const lo=colorStops[stop],hi=colorStops[stop+1];
+    const t=clamp((h-lo[0])/(hi[0]-lo[0]),0,1);
+    for(let channel=0;channel<3;channel++) terrainRamp[i*3+channel]=lerp(lo[channel+1],hi[channel+1],t);
+  }
+
+  function paintSurface(field,cols,rows,cell,portrait) {
+    const raster=document.createElement('canvas');
+    raster.width=cols*cell;raster.height=rows*cell;
+    const ctx=raster.getContext('2d'),image=ctx.createImageData(raster.width,raster.height);
+    const pixels=image.data,light=new Float32Array(field.length),tint=new Float32Array(field.length);
+    // The expensive geological field stays coarse. Interpolate heights *before* choosing a material:
+    // a shore can cross any pixel instead of following the elevation grid's square boundaries.
+    for(let row=0;row<rows;row++) {
+      for(let col=0;col<cols;col++) {
+        const i=row*cols+col,h=field[i],x=col*cell,y=row*cell;
+        const west=portrait ? field[Math.min(rows-1,row+1)*cols+col] : field[row*cols+Math.max(0,col-1)];
+        const north=portrait ? field[row*cols+Math.max(0,col-1)] : field[Math.max(0,row-1)*cols+col];
+        if(h>-.05) {
+          tint[i]=(noise(x/45+31,y/39+19)-.5)*1.8;
+          light[i]=clamp(((h-west)*620+(h-north)*750)/cell,-32,30)+(noise(x/17,y/14+58)-.5)*5;
+        } else {
+          tint[i]=(noise(x/110+9,y/75+5)-.5);
+          const swell=noise((x+y*.45)/44,(y-x*.18)/6+17);
+          light[i]=(swell-.5)*6.6+(noise(x/130+37,y/89)-.5)*5;
+        }
+      }
+    }
+    const heights=new Float32Array(cols+1),behind=new Float32Array(cols+1);
+    const brightness=new Float32Array(cols+1),colors=new Float32Array(cols+1);
+    const cliffDepth=Math.max(1,Math.round(10/cell));
+    for(let py=0;py<raster.height;py++) {
+      const row=Math.floor(py/cell),fy=py/cell-row;
+      const row0=row*cols,row1=Math.min(rows-1,row+1)*cols;
+      const back0=Math.max(0,row-cliffDepth)*cols,back1=Math.max(0,row+1-cliffDepth)*cols;
+      for(let col=0;col<cols;col++) {
+        heights[col]=lerp(field[row0+col],field[row1+col],fy);
+        const backCol=portrait?Math.max(0,col-cliffDepth):col;
+        behind[col]=portrait?heights[backCol]:lerp(field[back0+col],field[back1+col],fy);
+        brightness[col]=lerp(light[row0+col],light[row1+col],fy);
+        colors[col]=lerp(tint[row0+col],tint[row1+col],fy);
+      }
+      heights[cols]=heights[cols-1];behind[cols]=behind[cols-1];
+      brightness[cols]=brightness[cols-1];colors[cols]=colors[cols-1];
+      const grainRow=(py&255)<<8;
+      let out=py*raster.width*4;
+      for(let col=0;col<cols;col++) {
+        let h=heights[col],back=behind[col],sun=brightness[col],color=colors[col];
+        const dh=(heights[col+1]-h)/cell,db=(behind[col+1]-back)/cell;
+        const ds=(brightness[col+1]-sun)/cell,dc=(colors[col+1]-color)/cell;
+        for(let sub=0;sub<cell;sub++,h+=dh,back+=db,sun+=ds,color+=dc) {
+          const index=Math.max(0,Math.min(1023,Math.round((h+.62)*colorScale)))*3;
+          const grain=noiseValues[grainRow+((col*cell+sub)&255)]/255-.5;
+          const shade=sun+grain*(h>0?3.6:1.4);
+          let r=terrainRamp[index]+shade+color*(h>0?15:1);
+          let g=terrainRamp[index+1]+shade+color*2;
+          let b=terrainRamp[index+2]+shade-color*(h>0?6:2);
+          if(h<.079 && h>-.40) {
+            // A narrow broken wash on open beaches. On the near bank a raised rock face meets
+            // the water farther out, producing a separate dark foot and soft line of breakers.
+            let foam=Math.max(0,1-Math.abs(h+.030+color*.018)*27)*.38;
+            if(back>.01 && back>h) {
+              const face=clamp((back-.032)*19,0,1)*clamp((.066-h)*22,0,1);
+              if(face>0) {
+                const depth=clamp((.065-h)/(back-h),0,1);
+                const seam=Math.max(0,1-Math.abs(depth-.64)*8)*6;
+                const rock=sun*.42+color*9+grain*5-seam;
+                r=lerp(r,143-depth*52+rock,face);
+                g=lerp(g,135-depth*42+rock,face);
+                b=lerp(b,108-depth*25+rock,face);
+              }
+              const wash=Math.max(0,1-Math.abs(back-.033)*27)*clamp((-h-.020)*14,0,1);
+              foam=Math.max(foam*(1-face),wash*.66);
+            }
+            r=lerp(r,193,foam);g=lerp(g,214,foam);b=lerp(b,190,foam);
+          }
+          pixels[out++]=r;pixels[out++]=g;pixels[out++]=b;pixels[out++]=255;
+        }
+      }
+    }
+    ctx.putImageData(image,0,0);
+    return raster;
+  }
+
   function makeTerrain(nodes,world,portrait) {
     const cell = world.width >= 1000 ? 3 : 2;
     const left=-320, top=-140;
@@ -219,11 +314,6 @@
     canvas.width = portrait ? height : width;
     canvas.height = portrait ? width : height;
     const ctx = canvas.getContext('2d');
-    const raster = document.createElement('canvas');
-    raster.width = cols;
-    raster.height = rows;
-    const pixelCtx = raster.getContext('2d');
-    const pixels = pixelCtx.createImageData(cols, rows);
     for (let row = 0; row < rows; row++) {
       const y = top + row * cell;
       const bucketRow=Math.floor(row*cell/bucketSize)*bucketCols;
@@ -244,62 +334,8 @@
           .075 * (noise(x / 6, y / 7) - .5));
       }
     }
-    const deep=[13,42,57],sea=[23,78,88],shallow=[73,143,137];
-    const foam=[190,210,173],beach=[185,168,109],meadow=[121,148,93];
-    const upland=[113,137,85],summit=[155,156,113];
-    const cliffDark=[64,68,66],cliffSun=[151,133,101],fern=[89,128,81],drySward=[155,148,89];
-    for (let row = 0; row < rows; row++) {
-      for (let col = 0; col < cols; col++) {
-        const idx = row * cols + col, h = field[idx];
-        const west=portrait ? (row+1<rows ? field[idx+cols] : h) : (col ? field[idx-1] : h);
-        const north=portrait ? (col ? field[idx-1] : h) : (row ? field[idx-cols] : h);
-        const jitter = noiseValues[((row & 255) << 8) + (col & 255)] / 255;
-        let low, high, blend, shade;
-        if (h < -.045) {
-          low = h < -.20 ? deep : sea;
-          high = h < -.20 ? sea : shallow;
-          blend = h < -.20 ? (h + .52) / .32 : (h + .20) / .155;
-          const depthLine = Math.floor(h * 18) !== Math.floor(north * 18);
-          shade = (jitter - .5)*3 + (depthLine && h>-.29 ? 6 : 0);
-        } else if (h < .065) {
-          low = h < -.02 ? shallow : (h < .014 ? foam : beach);
-          high = h < -.02 ? foam : (h < .014 ? beach : meadow);
-          blend = h < -.02 ? (h + .045) / .025 : (h < .014 ? (h + .02) / .034 : (h - .014) / .051);
-          shade = (jitter - .5) * 9;
-        } else {
-          low = h < .40 ? meadow : upland;
-          high = h < .40 ? upland : summit;
-          const sward=noise(col*.049+31,row*.057+19);
-          if(h<.44 && sward<.34) low=fern;
-          if(h<.44 && sward>.71) low=drySward;
-          blend = h < .40 ? (h - .065) / .335 : (h - .40) / .32;
-          const slope=(h-west)*235+(h-north)*320;
-          const contour=Math.floor(h*9)!==Math.floor(north*9) ? -8 : 0;
-          shade=clamp(slope,-39,38)+(jitter-.5)*10+contour;
-        }
-        // On the near shore, extrude a stepped basalt face down to a thin line of surf.
-        if(h<.034 && h>-.39 && (portrait ? col : row)>=5) {
-          const up=portrait ? 1 : cols;
-          let ledges=0;
-          for(let k=1;k<=5;k++) {
-            if(field[idx-k*up]>.085) { ledges=k; break; }
-          }
-          if(ledges && ledges<5) {
-            low=cliffDark;high=cliffSun;
-            blend=clamp(.54+(h-west)*4+(3-ledges)*.10,0,1);
-            shade=(jitter-.5)*17+(ledges===1 ? 11 : ledges===3 ? -8 : -2);
-          } else if(ledges===5) {
-            low=shallow;high=foam;blend=.56+jitter*.31;shade=0;
-          }
-        }
-        blend = clamp(blend, 0, 1);
-        const pi = idx * 4;
-        for (let ch = 0; ch < 3; ch++) pixels.data[pi + ch] = lerp(low[ch], high[ch], blend) + shade;
-        pixels.data[pi + 3] = 255;
-      }
-    }
-    pixelCtx.putImageData(pixels, 0, 0);
-    ctx.imageSmoothingEnabled = false;
+    const raster=paintSurface(field,cols,rows,cell,portrait);
+    ctx.imageSmoothingEnabled=true;
     ctx.translate(-outputLeft,-outputTop);
     ctx.save();
     if(portrait) {ctx.translate(world.height,0);ctx.rotate(Math.PI/2);}
@@ -314,8 +350,12 @@
       const h = field[idx], p = nextRandom();
       const site=terrainPoint(x,y,world,portrait);
       if (h < -.10 && p < .16) {
-        const sw=3+p*56;
-        line(ctx,'rgba(148,212,197,.20)',.9,[site.x-sw,site.y,site.x-2,site.y-1,site.x+sw,site.y-1]);
+        const sw=3+p*55,crest=.7+noise(x/70,y/62)*1.7;
+        ctx.strokeStyle=h>-.20?'rgba(182,226,201,.24)':'rgba(155,206,196,.16)';
+        ctx.lineWidth=.65+p;
+        ctx.beginPath();ctx.moveTo(site.x-sw,site.y);
+        ctx.bezierCurveTo(site.x-sw*.35,site.y+crest*.4,site.x,site.y-crest,site.x+sw,site.y-crest*.50);
+        ctx.stroke();
       }
       if (h < .09 || centers.some(n => Math.abs(n.x-x) < (portrait?24:36) && Math.abs(n.y-y) < (portrait?36:24))) continue;
       const grove = noise(x / 43 + 93, y / 39);
@@ -1055,14 +1095,18 @@
       const portrait=vw<vh*.98,logicalW=portrait?world.height:world.width,logicalH=portrait?world.width:world.height;
       const insets=selection.hudInsets || {};
       const defaults={left:0,right:0,top:vh<500?49:portrait?104:64,bottom:vh<500?54:portrait?72:86};
-      const edge=(key,dimension)=>clamp(Number.isFinite(insets[key])?insets[key]:defaults[key],0,dimension*.40);
-      const left=edge('left',vw),right=vw-edge('right',vw),top=edge('top',vh),bottom=vh-edge('bottom',vh);
-      const padX=clamp((right-left)*.09,26,58),padTop=clamp((bottom-top)*.09,29,66),padBottom=clamp((bottom-top)*.065,22,46);
+      // Trays can legally cover more than half an edge. Fit inside the measured opening.
+      const edge=(key,dimension)=>clamp(Number.isFinite(insets[key])?insets[key]:defaults[key],0,dimension);
+      const left=edge('left',vw),right=Math.max(left+1,vw-edge('right',vw));
+      const top=edge('top',vh),bottom=Math.max(top+1,vh-edge('bottom',vh));
+      const spaceX=right-left,spaceY=bottom-top;
+      const padX=Math.min(spaceX*.24,clamp(spaceX*.09,26,58));
+      const padTop=Math.min(spaceY*.27,clamp(spaceY*.09,29,66)),padBottom=Math.min(spaceY*.19,clamp(spaceY*.065,22,46));
       const xs=nodes.map(n=>portrait?1-n.y:n.x),ys=nodes.map(n=>portrait?n.x:n.y);
       const minX=xs.length?Math.min(...xs):0,maxX=xs.length?Math.max(...xs):1;
       const minY=ys.length?Math.min(...ys):0,maxY=ys.length?Math.max(...ys):1;
-      const fitX=Math.max(16,right-left-2*padX)/(logicalW*Math.max(.20,maxX-minX));
-      const fitY=Math.max(16,bottom-top-padTop-padBottom)/(logicalH*Math.max(.20,maxY-minY));
+      const fitX=Math.max(1,spaceX-2*padX)/(logicalW*Math.max(.20,maxX-minX));
+      const fitY=Math.max(1,spaceY-padTop-padBottom)/(logicalH*Math.max(.20,maxY-minY));
       const fit=Math.min(fitX,fitY);
       const sx=Math.min(fitX,fit*1.15)*zx,sy=Math.min(fitY,fit*1.15)*zy;
       const w=logicalW*sx,h=logicalH*sy;
@@ -1117,9 +1161,14 @@
       ctx.fillStyle=openSea();
       ctx.fillRect(0,0,width,height);
       const {x:ox,y:oy,sx,sy}=transform,s=Math.min(sx,sy);
-      ctx.imageSmoothingEnabled = s < 1;
+      // Terrain is continuous even in a magnified, high-DPI viewport. Preserve the
+      // separate strategy-sprite filtering after compositing the cached land and water.
+      ctx.imageSmoothingEnabled=true;
+      ctx.imageSmoothingQuality='medium';
       const terrain=cachedTerrain.canvas;
       ctx.drawImage(terrain,ox+cachedTerrain.left*sx,oy+cachedTerrain.top*sy,terrain.width*sx,terrain.height*sy);
+      ctx.imageSmoothingEnabled=s<1;
+      ctx.imageSmoothingQuality='low';
       if(transform.portrait) {
         // The table stays north-up while a portrait controller looks across the same coast.
         const x=transform.bounds.left+12,y=transform.bounds.bottom-12;

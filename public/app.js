@@ -49,7 +49,6 @@
   let fortifySite = null
   let turretSite = null
   let mapZoomed = false
-  let tab = "orders"
   let busy = false
   let revision = 0
   let pollVersion = 0
@@ -66,8 +65,7 @@
   const atlas = window.BasinAtlas.mount(byId("atlas"), {onSelect: chooseNode})
   const battle = window.BattleControls.mount({
     storage,
-    onToolChange(tool) {
-      tab = tool === "upgrades" ? "upgrades" : "orders"
+    onToolChange() {
       if (canOrder()) renderOrders()
     },
     onLayoutChange: updateAtlas
@@ -218,12 +216,8 @@
       if (requested !== pollVersion || pending !== revision) return
       if (token && !isBoard && !next.seat) saveToken("")
       markConnected(true)
-      const changed = next.phase !== state?.phase
       if (isBoard) detectTableEvent(state,next)
       state = next
-      if (changed) {
-        tab = "orders"
-      }
       restoreRoute()
       render()
     } catch (error) {
@@ -324,7 +318,7 @@
       return
     }
     selectedTo = choice.id
-    if (battle.tool === "upgrades" && choice.kind === "relay" && choice.owner === me()) {
+    if (battle.isOpen("upgrades") && choice.kind === "relay" && choice.owner === me()) {
       fortifySite = choice.id
       turretSite = choice.id
     }
@@ -453,9 +447,9 @@
     show("turret-guide",turretsAvailable())
     show("surge-guide",state.rulesVersion >= 5 || Boolean(state.match && "surge" in state.match))
     show("map-zoom",!isBoard)
-    show("scores-card",!lobby)
+    if (!canOrder()) show("scores-card",!lobby)
     show("result",ended)
-    show("guide",!isBoard)
+    if (!canOrder()) show("guide",!isBoard)
     show("telemetry",!lobby)
     show("host-lobby",lobby && control)
     show("reset",ended && control)
@@ -825,14 +819,10 @@
     markup("target",'<option value="">Choose site</option>'+sites.filter(site => site.id!==selectedFrom && legalTarget(site)).map(option).join(""))
     byId("source").value = selectedFrom || ""
     byId("target").value = selectedTo || ""
-    if (battle.tool === "move" || battle.tool === "strike") {
+    if (battle.isOpen("move")) {
       renderEndpoint("source",node(selectedFrom))
       renderEndpoint("target",node(selectedTo))
     }
-    byId("tab-orders").setAttribute("aria-selected",String(tab==="orders"))
-    byId("tab-upgrades").setAttribute("aria-selected",String(tab==="upgrades"))
-    show("orders-pane",tab==="orders")
-    show("upgrades-pane",tab==="upgrades")
     const available = number(node(selectedFrom)?.units)
     write("send-half","Send half · "+half(available))
     write("send-all","Send all · "+available)
@@ -851,24 +841,24 @@
     const upgrades = affordableUpgrades(stats)
     const launches = stats.missileCost ? Math.floor(stats.credits/stats.missileCost) : 0
     const trainBatches = stats.trainCost ? Math.floor(stats.credits/stats.trainCost) : 0
-    write("hud-move-meta",available+" squads")
-    write("hud-train-meta",stats.trainCost+" cr / batch")
-    write("hud-strike-meta",launches+" funded")
-    write("hud-upgrades-meta",upgrades+" ready")
+    const armed = launches > 0 && Boolean(scout) && missileTarget()
+    write("hud-move-count",String(available))
+    write("hud-move-meta",available === 1 ? "squad" : "squads")
+    write("hud-train-count",String(trainBatches))
+    write("hud-train-meta",trainBatches === 1 ? "batch ready" : "batches ready")
+    write("hud-strike-count",String(launches))
+    write("hud-strike-meta",armed ? "ready" : "funded")
+    write("hud-upgrades-count",String(upgrades))
+    write("hud-upgrades-meta","available")
     byId("hud-move").dataset.ready = String(available > 0 && Boolean(scout))
     byId("hud-train").dataset.ready = String(trainBatches > 0)
     byId("hud-upgrades").dataset.ready = String(upgrades > 0)
     byId("hud-strike").dataset.ready = String(launches > 0)
-    byId("hud-strike").dataset.armed = String(launches > 0 && Boolean(scout) && missileTarget())
-    write("upgrades-ready",upgrades ? upgrades+" available" : "None ready")
-    byId("tab-upgrades").dataset.ready = String(upgrades > 0)
-    write("orders-ready",available+" squads · "+stats.credits+" cr")
-    byId("tab-orders").dataset.ready = String(available > 0 || stats.credits >= stats.trainCost)
+    byId("hud-strike").dataset.armed = String(armed)
     write("train","Train "+stats.trainSize+" squads · "+stats.trainCost+" credits")
     showBatchActions("train",stats,true)
     show("strike-section",combatAvailable())
     if (combatAvailable()) {
-      const armed = Boolean(launches && missileTarget())
       byId("strike-section").classList.toggle("armed",armed)
       write("missile-action","Launch missile · "+stats.missileCost+" credits")
       write("missile-power",launches+" affordable · "+stats.missileDamage+" damage each")
@@ -876,7 +866,7 @@
       write("missile-hint",!missileTarget() ? "Choose an enemy or neutral relay as To." :
         stats.credits < stats.missileCost ? "Requires "+stats.missileCost+" credits." : "Target locked · "+node(selectedTo).name+" from "+node(selectedFrom).name+".")
     }
-    if (tab === "upgrades") renderUpgrades(stats)
+    if (battle.isOpen("upgrades")) renderUpgrades(stats)
     syncButtons()
   }
   function half(available) { return available ? Math.max(1,Math.floor(available/2)) : 0 }
@@ -972,16 +962,6 @@
     turretSite = event.target.value || null
     renderOrders()
   })
-  for (const button of document.querySelectorAll("[data-tab]")) {
-    button.addEventListener("click",() => { tab = button.dataset.tab; renderOrders() })
-    button.addEventListener("keydown",event => {
-      if (!["ArrowLeft","ArrowRight","Home","End"].includes(event.key)) return
-      event.preventDefault()
-      tab = event.key === "Home" ? "orders" : event.key === "End" ? "upgrades" : tab === "orders" ? "upgrades" : "orders"
-      renderOrders()
-      byId("tab-"+tab).focus()
-    })
-  }
   function send(useHalf) {
     const units = number(node(selectedFrom)?.units)
     const amount = useHalf ? half(units) : units
