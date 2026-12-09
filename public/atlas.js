@@ -645,15 +645,73 @@
     ctx.restore();
   }
 
+  function surgeSignal(ctx, marker, phase, scale, now, reduced) {
+    ctx.save();
+    ctx.translate(marker.x, marker.y);
+    ctx.scale(scale,scale);
+    function ring(radius, y, color, thickness) {
+      ctx.beginPath();
+      ctx.ellipse(0,y,radius,radius*.56,0,0,TAU);
+      ctx.strokeStyle=color;
+      ctx.lineWidth=thickness;
+      ctx.stroke();
+    }
+    if (phase==='warning') {
+      // Broken perimeter and four inward-facing arrows mark the relay being primed.
+      const travel=reduced ? 2 : 2.4*(1+Math.cos(now*TAU/1900));
+      ctx.setLineDash([8,5]);
+      ctx.lineDashOffset=reduced ? 0 : -now/110;
+      ring(43,1,'rgba(44,30,23,.87)',5);
+      ring(43,1,'#ffc467',2.4);
+      ctx.setLineDash([]);
+      for (let i=0;i<4;i++) {
+        const a=Math.PI/4+i*Math.PI/2, dx=Math.cos(a),dy=Math.sin(a)*.56;
+        const x=dx*(48+travel),y=1+dy*(48+travel),normal=Math.hypot(dx,dy);
+        ctx.save();ctx.translate(x,y);ctx.rotate(Math.atan2(dy/normal,dx/normal));
+        polygon(ctx,'#543e2a',[5,-6,-4,0,5,6,9,5,2,0,9,-5]);
+        line(ctx,'#ffce78',2,[6,-4,-.7,0,6,4]);
+        ctx.restore();
+      }
+    } else {
+      // Two outward waves and a column of light distinguish a live surge at table distance.
+      const column=ctx.createLinearGradient(0,-83,0,7);
+      column.addColorStop(0,'rgba(255,220,137,0)');
+      column.addColorStop(.44,'rgba(255,219,119,.22)');
+      column.addColorStop(1,'rgba(255,170,47,.50)');
+      polygon(ctx,column,[-24,-83,24,-83,12,5,-12,5]);
+      polygon(ctx,column,[-6,-82,6,-82,4,3,-4,3]);
+      ring(41,1,'rgba(72,42,22,.85)',5.5);
+      ring(41,1,'#ffe59d',2.8);
+      const progress=reduced ? .25 : (now%2500)/2500;
+      for(const wave of [progress,(progress+.5)%1]) {
+        ctx.globalAlpha=1-wave*.8;
+        ring(46+wave*24,1,'#ffb745',2.1);
+      }
+      ctx.globalAlpha=1;
+      for(const side of [-1,1]) {
+        const y=reduced ? -50 : -48-3*Math.sin(now*TAU/2500);
+        line(ctx,'#ffdd7e',1.9,[side*10,y+5,side*15,y,side*10,y-5]);
+      }
+    }
+    ctx.restore();
+  }
+
   function mount(canvas, handlers = {}) {
     const ctx = canvas.getContext('2d', { alpha: false });
     let view = null, selection = {}, cachedTerrain = null, cachedKey = '';
-    let frame = 0, impactTimer = 0, lastPaint = -Infinity, disposed = false;
+    let frame = 0, effectTimer = 0, lastPaint = -Infinity, disposed = false;
+    let surge = null, surgeEnds = 0;
     let width = 0, height = 0, pixelRatio = 1, spriteScale = 1, transform = null;
     let hits = [], previousFleets = new Map(), previousMissiles = new Map(), targetsAt = 0, tweenMs = 150;
     const headings=new Map(), seenShots=new Set(), pulses=new Map(), nextRapidPort=new Map();
     let needsFrame = true, inViewport = true, turning = false;
-    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const motionPreference = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    let reduced = !!motionPreference?.matches;
+    function changeMotion(event) {
+      reduced=event.matches;
+      schedule();
+    }
+    motionPreference?.addEventListener?.('change',changeMotion);
     const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(schedule) : null;
     const visible = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries => {
       inViewport = entries[0].isIntersecting;
@@ -669,30 +727,30 @@
       if (!frame && !disposed && inViewport && !document.hidden) frame = requestAnimationFrame(paint);
     }
 
-    // Remove static impact badges on time even when reduced motion is on or snapshots pause.
-    function scheduleImpactExpiry() {
-      clearTimeout(impactTimer);
-      impactTimer=0;
-      const elapsed=performance.now()-targetsAt;
-      let next=Infinity;
+    // Clear timed effects even on a static reduced-motion board or a paused network feed.
+    function scheduleEffectExpiry() {
+      clearTimeout(effectTimer);
+      effectTimer=0;
+      const now=performance.now(),elapsed=now-targetsAt;
+      let next=surge && surgeEnds>now ? surgeEnds-now : Infinity;
       for (const impact of view?.impacts || []) {
         const remaining=Number(impact.ttl)*1000-elapsed;
         if (remaining>0) next=Math.min(next,remaining);
       }
-      const now=performance.now();
       for(const cue of pulses.values()) {
         const remaining=cue.ends-now;
         if(remaining>0) next=Math.min(next,remaining);
       }
-      if (Number.isFinite(next)) impactTimer=setTimeout(()=>{
+      if (Number.isFinite(next)) effectTimer=setTimeout(()=>{
         schedule();
-        scheduleImpactExpiry();
+        scheduleEffectExpiry();
       },Math.ceil(next)+1);
     }
 
-    function pick(event) {
-      if (!hits.length || !handlers.onSelect) return;
-      const rect = canvas.getBoundingClientRect(), x = event.clientX - rect.left, y = event.clientY - rect.top;
+    function hitAt(clientX,clientY) {
+      const rect=canvas.getBoundingClientRect();
+      const x=(clientX-rect.left)*canvas.clientWidth/rect.width;
+      const y=(clientY-rect.top)*canvas.clientHeight/rect.height;
       let chosen, best = Infinity;
       for (const hit of hits) {
         const d = Math.hypot(x - hit.x, y - hit.y);
@@ -700,12 +758,106 @@
           y >= hit.label.y && y <= hit.label.y + hit.label.h;
         if ((d <= Math.max(22, 30*spriteScale) || inLabel) && d < best) { best = d; chosen = hit; }
       }
-      if (chosen) handlers.onSelect(chosen.node.id);
-      else if (handlers.onGround && transform) handlers.onGround({
-        x: (x - transform.x) / transform.w, y: (y - transform.y) / transform.h,
-      });
+      return {chosen,x,y};
     }
-    canvas.addEventListener('click', pick);
+
+    let lastTap=null, tapTimer=0, touch=null, mouseDown=null, touchEnded=-Infinity;
+    const doubleTapMs=380, dragPixels=10;
+    function finishTap() {
+      clearTimeout(tapTimer);
+      tapTimer=0;
+      if (!lastTap?.pending) return;
+      lastTap.pending=false;
+      handlers.onSelect(lastTap.id,'destination');
+    }
+    function resetTaps() {
+      clearTimeout(tapTimer);
+      tapTimer=0;
+      lastTap=null;
+    }
+    function tapAt(clientX,clientY,nativeDouble=false) {
+      if (disposed || !handlers.onSelect || !hits.length || selection.projector || selection.preview) return;
+      const {chosen,x,y}=hitAt(clientX,clientY);
+      if (!chosen) {
+        finishTap();
+        lastTap=null;
+        if (handlers.onGround && transform) handlers.onGround({
+          x:(x-transform.x)/transform.w,y:(y-transform.y)/transform.h,
+        });
+        return;
+      }
+      const id=chosen.node.id, now=performance.now();
+      const owned=!!selection.me && chosen.node.owner===selection.me;
+      const same=lastTap?.id===id && Math.hypot(clientX-lastTap.x,clientY-lastTap.y)<=24;
+      if (same && (now-lastTap.at<=doubleTapMs || nativeDouble)) {
+        clearTimeout(tapTimer);
+        tapTimer=0;
+        lastTap.pending=false;
+        if (owned && !lastTap.double) {
+          lastTap.double=true;
+          handlers.onSelect(id,'source',{previousTo:lastTap.previousTo});
+        }
+        return;
+      }
+      finishTap();
+      lastTap={id,at:now,x:clientX,y:clientY,previousTo:selection.to ?? null,pending:owned,double:false};
+      if (nativeDouble && owned) {
+        lastTap.pending=false;
+        lastTap.double=true;
+        handlers.onSelect(id,'source',{previousTo:lastTap.previousTo});
+      } else if (owned) {
+        // Only an owned site has a second action. Other destinations respond immediately.
+        tapTimer=setTimeout(finishTap,doubleTapMs);
+      } else handlers.onSelect(id,'destination');
+    }
+    function startTouch(event) {
+      if (event.touches.length!==1) {touch=null;return;}
+      const finger=event.touches[0];
+      touch={id:finger.identifier,x:finger.clientX,y:finger.clientY};
+    }
+    function moveTouch(event) {
+      const finger=event.touches[0];
+      if (touch && (event.touches.length!==1 || finger.identifier!==touch.id ||
+        Math.hypot(finger.clientX-touch.x,finger.clientY-touch.y)>dragPixels)) touch=null;
+    }
+    function endTouch(event) {
+      touchEnded=performance.now();
+      const finger=event.changedTouches[0];
+      if (touch && !event.touches.length && finger?.identifier===touch.id &&
+        Math.hypot(finger.clientX-touch.x,finger.clientY-touch.y)<=dragPixels) {
+        tapAt(finger.clientX,finger.clientY);
+      }
+      touch=null;
+    }
+    function cancelTouch() {
+      touchEnded=performance.now();
+      touch=null;
+    }
+    function startMouse(event) {
+      mouseDown={x:event.clientX,y:event.clientY,dragged:false};
+    }
+    function moveMouse(event) {
+      if (mouseDown && event.buttons && Math.hypot(event.clientX-mouseDown.x,event.clientY-mouseDown.y)>dragPixels) mouseDown.dragged=true;
+    }
+    function clickMap(event) {
+      const dragged=mouseDown?.dragged;
+      mouseDown=null;
+      if (dragged || event.button!==0 || performance.now()-touchEnded<700) return;
+      tapAt(event.clientX,event.clientY,event.detail===2);
+    }
+    function doubleClickMap(event) {
+      if(event.button!==0 || performance.now()-touchEnded<700) return;
+      tapAt(event.clientX,event.clientY,true);
+    }
+    // Passive touch events leave browser scrolling and pinch zoom available.
+    canvas.addEventListener('touchstart',startTouch,{passive:true});
+    canvas.addEventListener('touchmove',moveTouch,{passive:true});
+    canvas.addEventListener('touchend',endTouch,{passive:true});
+    canvas.addEventListener('touchcancel',cancelTouch,{passive:true});
+    canvas.addEventListener('mousedown',startMouse);
+    canvas.addEventListener('mousemove',moveMouse);
+    canvas.addEventListener('click',clickMap);
+    canvas.addEventListener('dblclick',doubleClickMap);
 
     function paint() {
       frame = 0;
@@ -713,7 +865,8 @@
       const now=performance.now();
       const moving = (view.fleets || []).length || (view.pings || []).length ||
         (view.missiles || []).length || pulses.size || (view.impacts || []).some(impact => impact.ttl > (now-targetsAt)/1000);
-      const animated = !reduced && view.phase !== 'ended' && (moving || turning || selection.preview || selection.to);
+      const showSurge=surge && now<surgeEnds;
+      const animated = !reduced && view.phase !== 'ended' && (moving || turning || selection.preview || selection.to || showSurge);
       const minDelay = moving ? 45 : 90;
       if (needsFrame || now - lastPaint >= minDelay) {
         width = canvas.clientWidth;
@@ -724,14 +877,14 @@
           canvas.width = Math.round(width*pixelRatio);
           canvas.height = Math.round(height*pixelRatio);
         }
-        draw(now);
+        draw(now,showSurge);
         lastPaint = now;
         needsFrame = false;
       }
       if (animated || (!reduced && turning)) frame = requestAnimationFrame(paint);
     }
 
-    function draw(now) {
+    function draw(now,showSurge) {
       const nodes = view.nodes || [], players = view.players || [];
       const world=view.mapSize?.width>0 && view.mapSize?.height>0 ? view.mapSize : originalMap;
       const key = world.width+'x'+world.height+'|'+nodes.map(n => n.id + '/' + n.x + '/' + n.y + '/' + n.kind).join('|');
@@ -753,9 +906,9 @@
       const markers = nodes.map(n => ({ node:n, ...screenPoint(n) }));
       const byId = new Map(markers.map(m => [m.node.id,m]));
       hits = markers;
+      if (showSurge) surgeSignal(ctx,byId.get(surge.nodeId),surge.phase,spriteScale,now,reduced);
       const from = byId.get(selection.from), to = byId.get(selection.to);
       const myColor = ownerById.get(selection.me)?.color || '#eae3a8';
-      if (from && to && from !== to) drawCourse(from, to, myColor, true, now);
       const fleets = view.fleets || [];
       const flashByNode=new Map(),flashByFleet=new Map();
       for (const [id,cue] of pulses) {
@@ -767,9 +920,17 @@
       for (const f of fleets) {
         const a = byId.get(f.from), b = byId.get(f.to);
         if (a && b) {
-          drawCourse(a,b,ownerById.get(f.owner)?.color || BRASS,false,now);
+          ctx.save();
+          ctx.setLineDash([2,6]);
+          ctx.globalAlpha=.38;
+          line(ctx,ownerById.get(f.owner)?.color || BRASS,1,[a.x,a.y,b.x,b.y]);
+          ctx.restore();
           craft.set(f.id,fleetPosition(f,a,b,flashByFleet.get(f.id),now));
         }
+      }
+      if (from && to && from!==to && !selection.projector && !selection.preview) {
+        const route=window.RelayTravel?.scout(view,from.node.id,to.node.id,selection.me);
+        if(route) drawRoute(from,to,myColor,route.approach,now);
       }
       const sorted = markers.slice().sort((a,b) => a.y-b.y);
       turning=false;
@@ -948,12 +1109,41 @@
       ctx.restore();
     }
 
-    function drawCourse(a,b,color,active,now) {
+    function drawRoute(a,b,color,approach,now) {
+      const dx=b.x-a.x,dy=b.y-a.y,distance=Math.hypot(dx,dy);
+      if(distance<1) return;
+      const ux=dx/distance,uy=dy/distance,nx=-uy,ny=ux;
+      const entry=1-approach;
       ctx.save();
-      ctx.setLineDash(active ? [6,4] : [2,6]);
-      ctx.globalAlpha = active ? .9 : .38;
-      ctx.lineDashOffset = active && !reduced ? -now/65 : 0;
-      line(ctx,color,active ? 1.8 : 1,[a.x,a.y,b.x,b.y]);
+      ctx.lineCap='round';
+      line(ctx,'rgba(13,31,32,.88)',5.5,[a.x,a.y,b.x,b.y]);
+      const ex=lerp(a.x,b.x,entry),ey=lerp(a.y,b.y,entry);
+      ctx.setLineDash([8,5]);
+      ctx.lineDashOffset=reduced ? 0 : -now/68;
+      line(ctx,color,2.6,[a.x,a.y,ex,ey]);
+      ctx.setLineDash([]);
+      if(approach) {
+        // This turret only locks fleets destined for this relay. Show the vulnerable stretch of this route.
+        line(ctx,'rgba(100,53,41,.82)',10,[ex,ey,b.x,b.y]);
+        line(ctx,'#ffac75',2.1,[ex,ey,b.x,b.y]);
+        const exposed=distance*approach;
+        for(let along=9;along<exposed;along+=15) {
+          const x=ex+along*ux,y=ey+along*uy;
+          line(ctx,'#ffbd8c',1.5,[x-3*ux-3*nx,y-3*uy-3*ny,x+3*ux+3*nx,y+3*uy+3*ny]);
+        }
+        const gate=[ex-7*nx,ey-7*ny,ex+7*nx,ey+7*ny];
+        line(ctx,'#583e33',5,gate);
+        line(ctx,'#ffe2ad',2.4,gate);
+      }
+      // Direction chevrons stay visible when motion is reduced.
+      const arrows=Math.max(1,Math.min(5,Math.floor(distance/75)));
+      for(let i=1;i<=arrows;i++) {
+        const fraction=i/(arrows+1);
+        const x=a.x+dx*fraction,y=a.y+dy*fraction;
+        const points=[x-5*ux+4*nx,y-5*uy+4*ny,x+2*ux,y+2*uy,x-5*ux-4*nx,y-5*uy-4*ny];
+        line(ctx,'#233437',4.3,points);
+        line(ctx,approach && fraction>=entry ? '#ffce98' : '#edffe0',2,points);
+      }
       ctx.restore();
     }
 
@@ -1064,6 +1254,8 @@
     function update(nextView, nextSelection = {}) {
       if (disposed || !nextView) return;
       const changed=nextView!==view;
+      if (view?.matchId!==nextView.matchId || selection.me!==nextSelection?.me ||
+        selection.projector!==nextSelection?.projector || nextView.phase!=='playing') resetTaps();
       if (changed) {
         const now = performance.now();
         const newRound=view?.matchId!==nextView.matchId || !!selection.preview!==!!nextSelection?.preview ||
@@ -1094,19 +1286,34 @@
       }
       view = nextView;
       selection = nextSelection || {};
-      if (changed) scheduleImpactExpiry();
+      const priorSurge=surge;
+      const candidate=view.surge;
+      surge=selection.projector && !selection.preview && view.phase==='playing' && candidate?.secondsLeft>0 &&
+        (candidate.phase==='warning' || candidate.phase==='active') &&
+        view.nodes?.some(n=>n.id===candidate.nodeId && n.kind==='relay') ? candidate : null;
+      surgeEnds=surge ? targetsAt+surge.secondsLeft*1000 : 0;
+      if (changed || priorSurge!==surge) scheduleEffectExpiry();
       schedule();
     }
 
     function destroy() {
       disposed = true;
+      resetTaps();
       cancelAnimationFrame(frame);
-      clearTimeout(impactTimer);
+      clearTimeout(effectTimer);
+      motionPreference?.removeEventListener?.('change',changeMotion);
       resize?.disconnect();
       visible?.disconnect();
       window.removeEventListener('resize',schedule);
       document.removeEventListener('visibilitychange',schedule);
-      canvas.removeEventListener('click',pick);
+      canvas.removeEventListener('touchstart',startTouch);
+      canvas.removeEventListener('touchmove',moveTouch);
+      canvas.removeEventListener('touchend',endTouch);
+      canvas.removeEventListener('touchcancel',cancelTouch);
+      canvas.removeEventListener('mousedown',startMouse);
+      canvas.removeEventListener('mousemove',moveMouse);
+      canvas.removeEventListener('click',clickMap);
+      canvas.removeEventListener('dblclick',doubleClickMap);
       cachedTerrain = null;
       hits = [];
     }

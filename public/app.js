@@ -55,6 +55,11 @@
   let pollVersion = 0
   let noticeTimer
   let connected = false
+  let standings = null
+  const teamNames = {amber:"Amber",teal:"Teal"}
+  const teamColors = {amber:"#f3bd68",teal:"#62d4bf"}
+  let lobbyMode = "ffa"
+  let lobbyAssignments = new Map()
   let tableCallout = null
   const seenImpacts = new Set()
   let boardNeedsBaseline = true
@@ -164,6 +169,7 @@
   }
   function markConnected(online) {
     connected = online
+    if (!online) { standings = null; show("surge-cue",false) }
     document.body.classList.toggle("reconnecting",!online)
     const el = byId("connection")
     el.classList.toggle("online",online)
@@ -286,10 +292,22 @@
     try { storage?.setItem(storagePrefix+"route."+me(),serialized) } catch {}
   }
   function legalTarget(site) { return site && (site.kind === "relay" || site.owner === me()) }
-  function chooseNode(id) {
+  function chooseNode(id,role,gesture) {
     if (!canOrder()) return
     const choice = node(id)
     if (!choice) return
+    if (role === "source") {
+      if (choice.owner !== me()) return
+      const oldFrom = selectedFrom
+      const priorTo = gesture && "previousTo" in gesture ? gesture.previousTo : selectedTo
+      selectedFrom = id
+      selectedTo = priorTo === id ? (oldFrom !== id ? oldFrom : null) : priorTo
+      tab = "orders"
+      renderOrders()
+      updateAtlas()
+      notify("Source set to "+choice.name+".")
+      return
+    }
     if (!legalTarget(choice)) {
       notify("Rival home bases are protected. Choose a relay.")
       return
@@ -335,7 +353,7 @@
     byId("map-zoom").setAttribute("aria-pressed",String(zoomed))
     write("map-zoom",zoomed ? "Fit map" : "Zoom in")
     show("pan-hint",zoomed)
-    write("pan-hint",canOrder() ? "Swipe to explore. Tap a site to set your destination." : "Swipe to explore the basin.")
+    write("pan-hint",canOrder() ? "Swipe to explore. Tap for To. Double-tap your site for From." : "Swipe to explore the basin.")
     requestAnimationFrame(() => {
       box.scrollLeft = zoomed ? (box.scrollWidth-box.clientWidth)/2 : 0
       box.scrollTop = zoomed ? (box.scrollHeight-box.clientHeight)/2 : 0
@@ -400,9 +418,10 @@
     const boardEvent = isBoard && phase === "playing" && tableCallout?.until > Date.now()
     const lobbyCaption = isBoard && turretResearchAvailable() ? "Map preview · Gale has Range. Tide has Rapid fire." :
       "Upgrade your base and hold the relays. The first commander to 100 charge wins."
+    const teamMatch = state.match?.mode === "2v2"
     const caption = boardEvent ? tableCallout.message : lobby ? lobbyCaption
       : joined ? state.seat.name + " · Select a site on the map to issue orders."
-        : ended ? "Final standings by relay charge." : "Hold the relays to reach 100 charge."
+        : ended ? "Final standings by relay charge." : teamMatch ? "2v2 · Hold the relays to earn 100 team charge." : "Hold the relays to reach 100 charge."
     write("page-desc",caption)
     byId("page-desc").classList.toggle("event-caption",Boolean(boardEvent))
     write("map-status",lobby ? "Map preview" : ended ? "Final map" : "Live map")
@@ -417,6 +436,7 @@
     show("map-scale",!canOrder())
     show("combat-guide",combatAvailable())
     show("turret-guide",turretsAvailable())
+    show("surge-guide",state.rulesVersion >= 5 || Boolean(state.match && "surge" in state.match))
     show("map-zoom",!isBoard)
     show("scores-card",!lobby)
     show("result",ended)
@@ -440,6 +460,7 @@
       '<li>'+marker(player)+escape(player.name)+(player.id===me() ? " (you)" : "")+'</li>').join("")+'</ul>' :
       '<p class="empty">Waiting for the first commander.</p>')
     write("start-hint",!roster.length ? "A commander needs to join before launch." : roster.length === 1 ? "Solo launch adds three computer commanders." : "All joined commanders will play.")
+    renderLobbyTeams(roster)
     if (state.joinUrl) {
       try {
         const url = roomId ? new URL(roomPath+"/",location.origin) : new URL(state.joinUrl)
@@ -451,22 +472,204 @@
       } catch {}
     }
   }
+  function renderLobbyTeams(roster) {
+    const available = !isBoard && state.canHost && state.rulesVersion >= 6
+    show("mode-setup",available)
+    if (!available) { lobbyMode = "ffa"; return }
+    byId("match-mode").value = lobbyMode
+    byId("mode-teams").disabled = roster.length > 4
+    const inTeams = lobbyMode === "2v2"
+    const canPlace = roster.length > 0 && roster.length <= 4
+    show("team-preview",inTeams && canPlace)
+    if (roster.length > 4) {
+      write("mode-hint","2v2 supports up to four human commanders.")
+      if (inTeams) write("start-hint","Switch to free-for-all, or have a commander leave before starting 2v2.")
+      return
+    }
+    write("mode-hint",inTeams ? "Two seats per team. Both commanders earn shared charge." : "Each commander earns their own charge.")
+    if (!inTeams || !canPlace) return
+    const groups = {amber:[],teal:[]}
+    const present = new Map()
+    const smallerTeam = () => groups.amber.length <= groups.teal.length ? "amber" : "teal"
+    for (const p of roster) {
+      const team = lobbyAssignments.get(p.id)
+      if (team && groups[team].length < 2) { groups[team].push(p); present.set(p.id,team) }
+    }
+    for (const p of roster) {
+      if (present.has(p.id)) continue
+      const team = smallerTeam()
+      groups[team].push(p)
+      present.set(p.id,team)
+    }
+    lobbyAssignments = present
+    // Human seat order follows the server's roster. Fill the open seats in the same order as launch.
+    for (const team of Object.keys(teamNames)) groups[team] = roster.filter(p => present.get(p.id) === team)
+    const computers = ["Kestrel CPU","Flint CPU","Tern CPU"]
+    for (let i=0;i<4-roster.length;i++) groups[smallerTeam()].push({name:computers[i],bot:true})
+    function seat(p,team) {
+      const name = escape(p.name)
+      if (p.bot) return '<li class="cpu-seat"><span>'+name+'</span></li>'
+      const other = team === "amber" ? "teal" : "amber"
+      const rivals = groups[other].filter(member => !member.bot)
+      let options = '<option value="'+team+'">'+teamNames[team]+'</option>'
+      if (rivals.length < 2) options += '<option value="'+other+'">Move to '+teamNames[other]+'</option>'
+      else options += rivals.map(rival => '<option value="swap:'+escape(rival.id)+'">Swap with '+escape(rival.name)+'</option>').join("")
+      return '<li><span>'+name+(p.id===me() ? " (you)" : "")+'</span><select aria-label="Team for '+name+'" data-team-player="'+escape(p.id)+'">'+options+'</select></li>'
+    }
+    markup("team-preview",Object.keys(teamNames).map(team => '<section class="team-lineup" data-preview-team="'+team+'" style="--team:'+teamColors[team]+'"><h3>'+teamNames[team]+'</h3><ul>'+
+      groups[team].map(p => seat(p,team)).join("")+'</ul></section>').join(""))
+    write("start-hint",roster.length === 4 ? "All four commanders will play on the teams shown." : "Computer commanders fill the open seats shown above.")
+  }
+  function changeTeam(select) {
+    const id = select.dataset.teamPlayer
+    const before = lobbyAssignments.get(id)
+    if (!before) return
+    if (select.value.startsWith("swap:")) {
+      const rivalId = select.value.slice(5)
+      const other = lobbyAssignments.get(rivalId)
+      if (!other || other === before) return
+      lobbyAssignments.set(rivalId,before)
+      lobbyAssignments.set(id,other)
+    } else if (Object.hasOwn(teamNames,select.value)) {
+      lobbyAssignments.set(id,select.value)
+    }
+    renderLobbyTeams(state.roster)
+  }
   function renderMatch() {
     const match = state.match
     if (!match) return
     const scores = [...match.players].sort((a,b) => b.score - a.score)
     const readout = (label,value) => '<div class="readout"><small>'+label+'</small><b>'+escape(value)+'</b></div>'
     const commander = match.players.find(player => player.id===me())
-    markup("telemetry",(commander && state.private ? readout("Credits",number(state.private.credits))+readout("Charge",number(commander.score)) : "")+
+    const teams = match.mode === "2v2" && match.teams?.length ? match.teams.map(team => ({
+      ...team,color:teamColors[team.id],members:match.players.filter(p => p.teamId === team.id)
+    })) : null
+    const myTeam = teams && commander ? teams.find(team => team.id === commander.teamId) : null
+    write("score-heading",teams ? "Team charge" : "Relay charge")
+    markup("telemetry",(commander && state.private ? readout("Credits",number(state.private.credits))+
+      readout(myTeam ? escape(myTeam.name)+" charge" : "Charge",number(myTeam?.score ?? commander.score)) : "")+
       readout("Time left",clock(Math.ceil(match.timeLeft))))
-    markup("scores",'<ul class="score-list">'+scores.map(player =>
+    if (isBoard || teams) renderStandings(match,teams || match.players)
+    else markup("scores",'<ul class="score-list">'+scores.map(player =>
       '<li>'+marker(player)+'<span class="score-name">'+escape(player.name)+(player.id===me() ? " (you)" : "")+
       '</span><b class="score-value">'+number(player.score)+'</b></li>').join("")+'</ul>')
     if (state.phase === "ended") {
-      const winner = match.players.find(player => player.id === match.winner)
-      write("winner",winner ? winner.name + " wins" : "Draw on charge")
+      if (teams) {
+        const winningIds = new Set(match.winners || [])
+        const victors = teams.filter(team => team.members.some(p => winningIds.has(p.id)))
+        write("winner",victors.length === 1 ? victors[0].name+" wins" : teams.map(team => team.name).join(" and ")+" tie")
+      } else {
+        const winner = match.players.find(player => player.id === match.winner)
+        write("winner",winner ? winner.name + " wins" : "Draw on charge")
+      }
     }
     if (canOrder()) renderOrders()
+  }
+  function renderSurge() {
+    const match = state.match
+    const surge = state.phase === "playing" && match?.surge
+    const site = surge && match.nodes.find(site => site.id === surge.nodeId)
+    const active = surge?.phase === "active"
+    const visible = Boolean(site && (active || surge.phase === "warning") && Number.isFinite(surge.secondsLeft))
+    show("surge-cue",visible)
+    if (!visible) {
+      delete byId("surge-cue").dataset.phase
+      return
+    }
+    byId("surge-cue").dataset.phase = surge.phase
+    write("surge-phase",active ? "Surge active" : "Surge incoming")
+    write("surge-title",site.name)
+    const owner = match.players.find(p => p.id === site.owner)
+    const team = match.teams?.find(team => team.id === owner?.teamId)
+    write("surge-owner",owner ? "Held by "+owner.name+(team ? " · "+team.name : "") : "Neutral relay")
+    const seconds = Math.max(0,Math.ceil(surge.secondsLeft))
+    const timer = byId("surge-clock")
+    write("surge-clock",clock(seconds))
+    timer.setAttribute("aria-label",(active ? "Ends in " : "Starts in ")+seconds+" seconds")
+  }
+  function scoreRow(player) {
+    const row = document.createElement("li")
+    if (player.members) row.dataset.teamId = player.id
+    else row.dataset.playerId = player.id
+    row.style.setProperty("--player",color(player.color))
+    row.innerHTML = '<span class="score-rank"></span><span class="score-name"></span><b class="score-value"></b><span class="score-delta"></span>'
+    row.querySelector(".score-name").textContent = player.name
+    if (player.members) {
+      const names = document.createElement("span")
+      names.className = "team-members"
+      names.innerHTML = player.members.map(p => '<span>'+marker(p)+escape(p.name)+(p.id===me() ? " (you)" : "")+'</span>').join("")
+      row.append(names)
+    }
+    return row
+  }
+  function renderStandings(match,entries) {
+    if (document.hidden) { standings = null; return }
+    const host = byId("scores")
+    const isTeamScore = match.mode === "2v2" && Boolean(entries[0]?.members)
+    const scope = JSON.stringify([match.matchId || null,isTeamScore,entries.map(p => p.id).sort()])
+    if (!standings || scope !== standings.scope || match.timeLeft > standings.lastTime + 2) {
+      const list = document.createElement("ol")
+      list.className = isTeamScore ? "ranked-list team-rankings" : "ranked-list"
+      list.setAttribute("aria-label",isTeamScore ? "Teams ranked by shared relay charge" : "Commanders ranked by relay charge")
+      list.style.setProperty("--rank-cols",entries.length)
+      list.style.setProperty("--rank-cols-mid",Math.min(4,entries.length))
+      list.style.setProperty("--rank-cols-small",Math.min(2,entries.length))
+      host.replaceChildren(list)
+      host._source = undefined
+      standings = {scope,list,rows:new Map(),signature:""}
+    }
+    const {list,rows} = standings
+    standings.lastTime = match.timeLeft
+    const now = performance.now()
+    for (const entry of rows.values()) {
+      if (entry.gainUntil && now >= entry.gainUntil) {
+        entry.row.querySelector(".score-delta").textContent = ""
+        entry.gainUntil = 0
+      }
+    }
+    const signature = JSON.stringify(entries.map(p => [p.id,p.score]))
+    if (signature === standings.signature) return
+    standings.signature = signature
+    const ordered = [...entries].sort((a,b) => b.score-a.score ||
+      (rows.get(a.id)?.index ?? a.slot ?? 0)-(rows.get(b.id)?.index ?? b.slot ?? 0))
+    const moving = ordered.some((p,i) => rows.has(p.id) && rows.get(p.id).index !== i)
+    const animate = typeof list.animate === "function" && !matchMedia("(prefers-reduced-motion: reduce)").matches
+    const startRects = new Map()
+    if (moving && animate) {
+      for (const [id,{row}] of rows) startRects.set(id,row.getBoundingClientRect())
+    }
+    let rank = 0
+    for (const [i,player] of ordered.entries()) {
+      if (i === 0 || ordered[i-1].score !== player.score) rank = i+1
+      const tied = i+1 !== rank || ordered[i+1]?.score === player.score
+      const entry = rows.get(player.id) || {row:scoreRow(player),score:player.score,gainUntil:0}
+      const {row} = entry
+      row.dataset.rank = String(rank)
+      row.classList.toggle("front-runner",rank===1 && player.score>0)
+      row.querySelector(".score-rank").textContent = (tied ? "=" : "#")+rank
+      const memberNames = player.members ? ", "+player.members.map(p => p.name).join(" and ") : ""
+      row.setAttribute("aria-label",(tied ? "Tied rank " : "Rank ")+rank+", "+player.name+", "+number(player.score)+" charge"+memberNames)
+      const value = row.querySelector(".score-value")
+      value.textContent = number(player.score)
+      const gain = number(player.score-entry.score)
+      if (gain) {
+        row.querySelector(".score-delta").textContent = "+"+gain
+        entry.gainUntil = now+1850
+        if (animate) value.animate([{color:"#fff3ae",transform:"scale(1.18)"},{transform:"scale(1)"}],{duration:440,easing:"ease-out"})
+      }
+      entry.score = player.score
+      entry.index = i
+      rows.set(player.id,entry)
+      if (list.children[i] !== row) list.insertBefore(row,list.children[i] || null)
+    }
+    if (startRects.size) {
+      for (const [id,first] of startRects) {
+        const row = rows.get(id).row
+        const last = row.getBoundingClientRect()
+        const x = first.left-last.left, y = first.top-last.top
+        if (x || y) row.animate([{transform:"translate("+x+"px,"+y+"px)"},{transform:"none"}],{duration:380,easing:"cubic-bezier(.2,.75,.2,1)"})
+      }
+    }
   }
   function option(site) {
     return '<option value="'+escape(site.id)+'">'+escape(site.name)+'</option>'
@@ -480,7 +683,8 @@
     const tint = color(owner?.color)
     byId(key).parentElement.style.setProperty("--owner",tint)
     write(key+"-name",site?.name || "Choose site")
-    write(key+"-owner",!site ? "Select a destination" : owner?.id === me() ? "You · "+owner.name : owner?.name || "Neutral")
+    write(key+"-owner",!site ? "Select a destination" : owner?.id === me() ? "You · "+owner.name :
+      friendlyOwner(owner?.id) ? "Ally · "+owner.name : owner?.name || "Neutral")
     const strength = site ? [number(site.units)+" "+(site.units===1 ? "squad" : "squads")] : []
     if (site?.kind === "relay" && combatAvailable()) strength.push("Wall "+number(site.wall))
     if (site?.turret) strength.push(turretResearch[site.turretUpgrade] ? turretResearch[site.turretUpgrade].name+" turret" : "Turret")
@@ -563,9 +767,41 @@
       thumbnail(branch+"-art",{kind:"turret",turret:true,turretUpgrade:branch,ownerColor:tint})
     }
   }
+  function friendlyOwner(ownerId) {
+    if (!ownerId) return false
+    if (ownerId === me()) return true
+    const match = state.match
+    const mine = match.players.find(p => p.id === me())
+    return match.mode === "2v2" && Boolean(mine?.teamId) && match.players.some(p => p.id === ownerId && p.teamId === mine.teamId)
+  }
   function missileTarget() {
     const site = node(selectedTo)
-    return site?.kind === "relay" && site.owner !== me()
+    return site?.kind === "relay" && !friendlyOwner(site.owner)
+  }
+  function affordableUpgrades(stats) {
+    const canBuy = cost => Number.isFinite(cost) && cost <= stats.credits
+    let count = [stats.economyCost,stats.trainingCost,stats.missilesCost].filter(canBuy).length
+    for (const site of state.match.nodes) {
+      if (site.kind !== "relay" || site.owner !== me()) continue
+      if (!site.wall && canBuy(stats.wallCost)) count++
+      if (!site.turret && canBuy(stats.turretCost)) count++
+      if (site.turret && !site.turretUpgrade && canBuy(stats.turretUpgradeCost)) count++
+    }
+    return count
+  }
+  function showBatchActions(kind,stats,allowed) {
+    const group = byId(kind+"-batches")
+    const isTrain = kind === "train"
+    const cost = isTrain ? stats.trainCost : stats.missileCost
+    const quantity = Math.floor(stats.credits / cost)
+    show(group.id,state.rulesVersion >= 6 && allowed && quantity >= 2)
+    for (const button of group.querySelectorAll("button")) {
+      const batches = Number(button.dataset.batches)
+      button.hidden = quantity < batches
+      const units = isTrain ? (batches*stats.trainSize)+" squads" : batches+" missiles"
+      button.textContent = "×"+batches+" · "+units+" · "+(batches*cost)+" cr"
+      button.setAttribute("aria-label",(isTrain ? "Train " : "Launch ")+units+" for "+(batches*cost)+" credits")
+    }
   }
   function renderOrders() {
     normalizeRoute()
@@ -584,13 +820,32 @@
     write("send-half","Send half · "+half(available))
     write("send-all","Send all · "+available)
     const stats = state.private
+    const scout = window.RelayTravel?.scout(state.match,selectedFrom,selectedTo,me())
+    show("route-scout",Boolean(scout))
+    if (scout) {
+      const target = node(selectedTo)
+      const action = friendlyOwner(target?.owner) ? "Reinforce" : "Squad ETA"
+      const threat = scout.approach ? " · Turret range after "+scout.entrySeconds+"s (final "+Math.round(scout.approach*100)+"%)" : ""
+      write("route-scout",action+" · "+scout.seconds+"s"+threat)
+      byId("route-scout").classList.toggle("threat",Boolean(scout.approach))
+    }
+    const upgrades = affordableUpgrades(stats)
+    write("upgrades-ready",upgrades ? upgrades+" available" : "None ready")
+    byId("tab-upgrades").dataset.ready = String(upgrades > 0)
+    write("orders-ready",available+" squads · "+stats.credits+" cr")
+    byId("tab-orders").dataset.ready = String(available > 0 || stats.credits >= stats.trainCost)
     write("train","Train "+stats.trainSize+" squads · "+stats.trainCost+" credits")
+    showBatchActions("train",stats,true)
     show("strike-section",combatAvailable())
     if (combatAvailable()) {
-      write("missile","Fire missile · "+stats.missileCost+" credits")
-      write("missile-power",stats.missileDamage+" damage")
+      const launches = Math.floor(stats.credits/stats.missileCost)
+      const armed = Boolean(launches && missileTarget())
+      byId("strike-section").classList.toggle("armed",armed)
+      write("missile-action","Launch missile · "+stats.missileCost+" credits")
+      write("missile-power",launches+" affordable · "+stats.missileDamage+" damage each")
+      showBatchActions("missile",stats,missileTarget())
       write("missile-hint",!missileTarget() ? "Choose an enemy or neutral relay as To." :
-        stats.credits < stats.missileCost ? "Requires "+stats.missileCost+" credits." : "Strike "+node(selectedTo).name+" from "+node(selectedFrom).name+".")
+        stats.credits < stats.missileCost ? "Requires "+stats.missileCost+" credits." : "Target locked · "+node(selectedTo).name+" from "+node(selectedFrom).name+".")
     }
     renderUpgrades(stats)
     syncButtons()
@@ -599,10 +854,13 @@
   function syncButtons() {
     const locked = !connected || busy
     byId("join-button").disabled = locked || (state?.roster?.length || 0)>=8
-    byId("start").disabled = locked || !state?.roster?.length
+    byId("start").disabled = locked || !state?.roster?.length || (lobbyMode === "2v2" && state.roster.length > 4)
     byId("reset").disabled = locked
     if (byId("leave")) byId("leave").disabled = locked
     if (canOrder()) {
+      for (const b of byId("orders-pane").querySelectorAll(".batch-actions button")) {
+        b.disabled = locked || b.hidden || b.parentElement.hidden
+      }
       const cannotSend = locked || !selectedTo || !number(node(selectedFrom)?.units)
       byId("send-half").disabled = cannotSend
       byId("send-all").disabled = cannotSend
@@ -626,7 +884,8 @@
   }
   function render() {
     setPage(state.phase)
-    if (state.phase === "lobby") renderLobby()
+    renderSurge()
+    if (state.phase === "lobby") { standings = null; renderLobby() }
     else renderMatch()
     syncButtons()
     updateAtlas()
@@ -641,7 +900,18 @@
   byId("seat-status").addEventListener("click",event => {
     if (event.target.closest("#leave")) perform("/api/leave",{},() => saveToken(""))
   })
-  byId("start").addEventListener("click",() => perform("/api/start",{}))
+  byId("match-mode").addEventListener("change",event => {
+    lobbyMode = event.target.value
+    renderLobby()
+    syncButtons()
+  })
+  byId("team-preview").addEventListener("change",event => {
+    if (event.target.matches("select[data-team-player]")) changeTeam(event.target)
+  })
+  byId("start").addEventListener("click",() => {
+    const setup = lobbyMode === "2v2" ? {mode:lobbyMode,teamAssignments:Object.fromEntries(lobbyAssignments)} : {}
+    perform("/api/start",setup)
+  })
   byId("reset").addEventListener("click",() => perform("/api/reset",{}))
   byId("copy-invite").addEventListener("click",async () => {
     const link = byId("join-url")
@@ -694,11 +964,25 @@
   byId("send-half").addEventListener("click",() => send(true))
   byId("send-all").addEventListener("click",() => send(false))
   byId("ping").addEventListener("click",() => perform("/api/command",{type:"ping",to:selectedTo || selectedFrom},() => notify("Ping sent to the table.")))
-  byId("missile").addEventListener("click",() => {
-    const destination = node(selectedTo)
-    if (!canOrder() || !missileTarget()) return
-    perform("/api/command",{type:"missile",from:selectedFrom,to:selectedTo},() => notify("Missile launched toward "+destination.name+"."))
-  })
+  function purchaseOrder(kind,batches) {
+    if (!canOrder() || busy || !connected) return
+    const stats = state.private
+    const isTrain = kind === "train"
+    if (!isTrain && !missileTarget()) return
+    if (stats.credits < batches*(isTrain ? stats.trainCost : stats.missileCost)) return
+    const order = isTrain ? {type:"train"} : {type:"missile",from:selectedFrom,to:selectedTo}
+    if (batches !== 1) order.batches = batches
+    const message = isTrain ? (stats.trainSize*batches)+" squads trained at your base." :
+      (batches===1 ? "Missile launched" : batches+" missiles launched")+" toward "+node(selectedTo).name+"."
+    perform("/api/command",order,() => notify(message))
+  }
+  for (const kind of ["missile","train"]) {
+    byId(kind).addEventListener("click",() => purchaseOrder(kind,1))
+    byId(kind+"-batches").addEventListener("click",event => {
+      const button = event.target.closest("button[data-batches]")
+      if (button && !button.disabled) purchaseOrder(kind,Number(button.dataset.batches))
+    })
+  }
   byId("fortify").addEventListener("click",() => {
     const site = node(fortifySite)
     if (!site) return
@@ -714,10 +998,6 @@
     const site = node(turretSite)
     if (!turretResearch[branch] || !canOrder() || !site?.turret || site.owner !== me() || site.turretUpgrade) return
     perform("/api/command",{type:"upgrade-turret",node:site.id,branch},() => notify(turretResearch[branch].name+" installed at "+site.name+"."))
-  })
-  byId("train").addEventListener("click",() => {
-    const size = state.private.trainSize
-    perform("/api/command",{type:"train"},() => notify(size+" squads trained at your base."))
   })
   byId("upgrades").addEventListener("click",event => {
     const branch = event.target.closest("[data-upgrade]")?.dataset.upgrade

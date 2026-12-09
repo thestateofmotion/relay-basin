@@ -2,8 +2,9 @@ import { DurableObject } from 'cloudflare:workers';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 import engine from '../engine.cjs';
+import lobby from '../lobby.cjs';
 
-const { createMatch, tick, command, publicView, playerView } = engine;
+const { tick, command, publicView, playerView, RULES_VERSION } = engine;
 const CHECKPOINT_MS = 20_000;
 const ACTIVITY_BATCH_MS = 5 * 60_000;
 const ROOM_LIFETIME_MS = 7 * 24 * 60 * 60_000;
@@ -131,7 +132,7 @@ export class GameRoom extends DurableObject {
       this.lastSeen = now;
       if (now - room.activeAt >= ACTIVITY_BATCH_MS) this.save(room);
       return json({
-        game: 'relay-basin', rulesVersion: 4, roomId: room.id, phase: room.match?.phase ?? 'lobby',
+        game: 'relay-basin', rulesVersion: RULES_VERSION, roomId: room.id, phase: room.match?.phase ?? 'lobby',
         canHost: host, joinUrl: room.joinUrl, seat: seat ? publicSeat(seat) : null,
         roster: room.seats.map(publicSeat), match: room.match ? publicView(room.match) : null,
         private: room.match && seat ? playerView(room.match, seat.id) : null
@@ -161,12 +162,9 @@ export class GameRoom extends DurableObject {
         next.match = null;
       } else {
         if (next.match) return error(409, 'The match has already started.');
-        const players = next.seats.map(publicSeat);
-        if (!players.length) return error(409, 'At least one commander must join.');
-        if (players.length === 1) {
-          ['Kestrel', 'Flint', 'Tern'].forEach((name, i) => players.push({ id: 'bot-' + i, name: name + ' CPU', bot: true }));
-        }
-        next.match = createMatch(players);
+        const started = lobby.startMatch(next.seats, input);
+        if (started.error) return error(409, started.error);
+        next.match = started.match;
       }
       next.clock = now;
     } else {

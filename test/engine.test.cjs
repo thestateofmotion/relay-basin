@@ -366,3 +366,102 @@ test('rapid turret shot events identify the same alternating barrel for every ob
   assert.deepEqual(lateObserver.map(shot => shot.barrel), [1, 0, 1]);
   assert.deepEqual(publicView(match).turretShots, lateObserver);
 });
+
+test('the surge warns at 45s, activates at 60s and ends at 90s, including across reconnects', () => {
+  const match = room();
+  tick(match, 44.75);
+  assert.equal(publicView(match).surge, null);
+  assert.equal(Object.hasOwn(publicView(match), 'surgeNodeId'), false);
+  tick(match, 0.25);
+  const { nodeId } = publicView(match).surge;
+  assert.ok(publicView(match).nodes.some(n => n.kind === 'relay' && n.id === nodeId));
+  assert.deepEqual(publicView(match).surge, { nodeId, phase: 'warning', secondsLeft: 15 });
+  const restored = JSON.parse(JSON.stringify(match));
+  for (const [dt, expected] of [
+    [14.75, { nodeId, phase: 'warning', secondsLeft: 1 }],
+    [0.25, { nodeId, phase: 'active', secondsLeft: 30 }],
+    [29.75, { nodeId, phase: 'active', secondsLeft: 1 }],
+    [0.25, null], [30, null]
+  ]) {
+    tick(match, dt);
+    tick(restored, dt);
+    assert.deepEqual(publicView(match).surge, expected);
+    assert.deepEqual(publicView(restored), publicView(match));
+  }
+});
+
+// One charge takes 24 quarter-second ticks. Include partial charge to catch any
+// one-tick error at phase and capture boundaries, before public integer rounding.
+const earned = player => player.score * 24 + player.chargeTicks;
+
+test('holding the marked relay adds exactly five charge; other relays and legacy matches score normally', () => {
+  const match = room();
+  const relays = match.nodes.filter(n => n.kind === 'relay');
+  relays.find(n => n.id === match.surgeNodeId).owner = 'North';
+  relays.find(n => n.id !== match.surgeNodeId).owner = 'East';
+  const legacy = structuredClone(match);
+  delete legacy.surgeNodeId;
+  for (const [dt, extraTicks] of [[59.75, 0], [0.25, 0], [0.25, 1], [29.5, 119], [0.25, 120], [0.25, 120]]) {
+    tick(match, dt);
+    tick(legacy, dt);
+    assert.equal(earned(match.players[0]) - earned(legacy.players[0]), extraTicks);
+    assert.equal(earned(match.players[1]), earned(legacy.players[1]));
+    assert.equal(publicView(legacy).surge, null);
+  }
+  assert.equal(match.players[0].score - legacy.players[0].score, 5);
+});
+
+test('a neutral surge earns nothing and the bonus changes hands on the capture tick', () => {
+  const match = room();
+  tick(match, 60);
+  const nodeId = publicView(match).surge.nodeId;
+  const relay = match.nodes.find(n => n.id === nodeId);
+  const distance = base => Math.hypot((base.x - relay.x) * 1280, (base.y - relay.y) * 760);
+  const [first, second] = match.nodes.filter(n => n.kind === 'base').sort((a, b) => distance(a) - distance(b));
+  const owners = new Set();
+  for (let elapsed = 0; elapsed < 30; elapsed += 0.25) {
+    if (elapsed === 0) order(match, first.owner, { type: 'send', from: first.id, to: nodeId, amount: 6 });
+    if (elapsed === 10) order(match, second.owner, { type: 'send', from: second.id, to: nodeId, amount: 8 });
+    const owner = relay.owner;
+    owners.add(owner);
+    const before = match.players.map(earned);
+    tick(match, 0.25);
+    match.players.forEach((p, i) => assert.equal(earned(p) - before[i], p.id === owner ? 2 : 0));
+  }
+  assert.deepEqual([...owners], [null, first.owner, second.owner]);
+});
+
+test('practice opponents contest a visible surge only when the order is feasible and arrives in time', () => {
+  // From the northern HQ, Gale and Quarry are mirror-image routes. A slightly
+  // smaller garrison makes Gale the ordinary choice on this board.
+  function destination(time, surge, quarryUnits = 5) {
+    const match = room();
+    tick(match, time - 0.25);
+    match.surgeNodeId = surge;
+    for (const relay of match.nodes.filter(n => n.kind === 'relay')) relay.units = 80;
+    match.nodes.find(n => n.id === 'gale').units = 4;
+    match.nodes.find(n => n.id === 'quarry').units = quarryUnits;
+    const bot = match.players[0];
+    bot.bot = true;
+    bot.nextBotTick = match.tickNumber + 1;
+    tick(match, 0.25);
+    return publicView(match).fleets.find(f => f.owner === bot.id)?.to;
+  }
+  for (const time of [44.75, 45, 60, 89, 90]) assert.equal(destination(time, null), 'gale');
+  assert.equal(destination(44.75, 'quarry'), 'gale');
+  assert.equal(destination(45, 'quarry'), 'quarry');
+  assert.equal(destination(60, 'quarry'), 'quarry');
+  assert.equal(destination(60, 'quarry', 80), 'gale');
+  assert.equal(destination(89, 'quarry'), 'gale');
+  assert.equal(destination(90, 'quarry'), 'gale');
+});
+
+test('ending a match hides any announced surge', () => {
+  const match = room();
+  tick(match, 60);
+  assert.equal(publicView(match).surge.phase, 'active');
+  match.players[0].score = 100;
+  tick(match, 0.25);
+  assert.equal(publicView(match).phase, 'ended');
+  assert.equal(publicView(match).surge, null);
+});

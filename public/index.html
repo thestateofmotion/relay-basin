@@ -7,6 +7,7 @@
   <title>Relay Basin | Local multiplayer strategy</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='9' fill='%23d4ed87'/%3E%3Cpath d='M6 28 20 6l14 22h-7l-7-11-7 11zM16 31l4-7 4 7z' fill='%23151d15'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/style.css">
+  <script defer src="/travel.js"></script>
   <script defer src="/atlas.js"></script>
   <script defer src="/app.js"></script>
 </head>
@@ -36,6 +37,12 @@
     <main>
       <section id="missing-room" class="panel module" hidden><h1>Room unavailable</h1><p class="small">Check the invite link with your host, or start a new game.</p><a href="/" class="primary">Back to Relay Basin</a></section>
       <div class="intro"><div><h1 id="page-title">Match lobby</h1><p id="page-desc">Upgrade your base and hold the relays. The first commander to 100 charge wins.</p></div><div class="telemetry" id="telemetry" hidden></div></div>
+      <section class="surge-cue" id="surge-cue" aria-label="Relay surge" hidden>
+        <svg class="surge-icon" aria-hidden="true"><use href="#i-bolt"/></svg>
+        <span class="surge-event" role="status" aria-live="polite" aria-atomic="true"><span id="surge-phase"></span><strong id="surge-title"></strong></span>
+        <span id="surge-owner"></span><span class="surge-reward">2× charge</span>
+        <time id="surge-clock" role="timer" aria-live="off"></time>
+      </section>
       <div class="layout">
         <section id="field-map" class="map-panel panel" aria-label="Tactical map">
           <div class="panel-bar"><h2><svg aria-hidden="true"><use href="#i-map"/></svg>Basin overview</h2><div class="map-tools"><span id="map-status" class="status-tag"><i></i>Map preview</span><button id="map-zoom" class="map-zoom" type="button" aria-pressed="false" aria-controls="map-window" hidden>Zoom in</button></div></div>
@@ -49,22 +56,34 @@
             <form id="join-form"><label for="callsign">Call sign</label><input id="callsign" name="callsign" placeholder="Your name" autocomplete="nickname" maxlength="18" required><button type="submit" class="primary wide" id="join-button">Join match<svg aria-hidden="true"><use href="#i-arrow"/></svg></button></form>
             <div id="seat-status" hidden></div>
           </section>
-          <section id="roster-card" class="panel module"><div class="split"><h2 class="card-title"><svg aria-hidden="true"><use href="#i-people"/></svg>Commanders</h2><span class="count mono" id="seat-count">0 / 8</span></div><div id="roster"></div><div id="host-lobby" hidden><button type="button" id="start" class="secondary wide"><svg aria-hidden="true"><use href="#i-play"/></svg>Start match</button><p id="start-hint" class="small"></p></div></section>
+          <section id="roster-card" class="panel module"><div class="split"><h2 class="card-title"><svg aria-hidden="true"><use href="#i-people"/></svg>Commanders</h2><span class="count mono" id="seat-count">0 / 8</span></div><div id="roster"></div>
+            <div id="host-lobby" hidden>
+              <div id="mode-setup" hidden><label for="match-mode">Match mode</label>
+                <select id="match-mode"><option value="ffa">Free-for-all</option><option id="mode-teams" value="2v2">2v2 · Amber vs Teal</option></select>
+                <p id="mode-hint" class="small"></p><div id="team-preview" aria-label="Team lineups" hidden></div>
+              </div>
+              <button type="button" id="start" class="secondary wide"><svg aria-hidden="true"><use href="#i-play"/></svg>Start match</button><p id="start-hint" class="small"></p>
+            </div>
+          </section>
           <section id="share-card" class="panel module" hidden><img class="qr" id="join-qr" alt="Scan to join on Wi-Fi" width="160" height="160"><h2 class="card-title"><svg aria-hidden="true"><use href="#i-wifi"/></svg>Join on your phone</h2><p id="share-help" class="small">Connect to the same Wi-Fi, then open</p><a id="join-url" class="join-address" href="/"></a><button type="button" class="secondary wide" id="copy-invite" hidden>Copy invite link</button></section>
           <section id="orders-card" class="panel module" hidden>
+            <div class="tabs command-tabs" role="tablist" aria-label="Command station">
+              <button id="tab-orders" data-tab="orders" role="tab" aria-controls="orders-pane" aria-selected="true"><svg aria-hidden="true"><use href="#i-squad"/></svg><span>Orders<small id="orders-ready"></small></span></button>
+              <button id="tab-upgrades" data-tab="upgrades" role="tab" aria-controls="upgrades-pane" aria-selected="false"><svg aria-hidden="true"><use href="#i-bolt"/></svg><span>Upgrades<small id="upgrades-ready"></small></span></button>
+            </div>
+            <div id="orders-pane" role="tabpanel" aria-labelledby="tab-orders">
             <div class="split"><h2 class="card-title">Command route</h2><a class="panel-link" href="#field-map"><svg aria-hidden="true"><use href="#i-map"/></svg>View map</a></div>
-            <p class="small order-hint">Choose both ends here, or tap a map site to set To.</p>
+            <p class="small order-hint">Tap a destination. Double-tap one of your sites to set From.</p>
             <div class="route-cards">
               <label class="endpoint" for="source"><span class="end-head"><span id="from-label">From</span><svg aria-hidden="true"><use href="#i-chevron"/></svg></span><canvas id="source-art" class="endpoint-art" width="192" height="84" aria-hidden="true"></canvas><strong id="source-name"></strong><span id="source-owner" class="endpoint-owner"></span><span id="source-strength" class="endpoint-strength"></span><select id="source" aria-labelledby="from-label" aria-describedby="source-owner source-strength"></select></label>
               <label class="endpoint" for="target"><span class="end-head"><span id="to-label">To</span><svg aria-hidden="true"><use href="#i-chevron"/></svg></span><canvas id="target-art" class="endpoint-art" width="192" height="84" aria-hidden="true"></canvas><span id="no-target-art" class="no-target-art" aria-hidden="true"><svg><use href="#i-ping"/></svg></span><strong id="target-name"></strong><span id="target-owner" class="endpoint-owner"></span><span id="target-strength" class="endpoint-strength"></span><select id="target" aria-labelledby="to-label" aria-describedby="target-owner target-strength"></select></label>
             </div>
-            <div class="tabs" role="tablist" aria-label="Command station"><button id="tab-orders" data-tab="orders" role="tab" aria-controls="orders-pane" aria-selected="true">Orders</button><button id="tab-upgrades" data-tab="upgrades" role="tab" aria-controls="upgrades-pane" aria-selected="false">Upgrades</button></div>
-            <div id="orders-pane" role="tabpanel" aria-labelledby="tab-orders">
+              <p id="route-scout" class="route-scout" hidden></p>
               <h2 class="card-title">Move squads</h2>
               <div class="send-buttons"><button id="send-half" class="secondary">Send half</button><button id="send-all" class="primary">Send all</button></div>
-              <div id="strike-section" class="strike-section" hidden><div class="split"><h2 class="card-title">Missile strike</h2><span class="stat-pill" id="missile-power"></span></div><button id="missile" class="strike wide" aria-describedby="missile-hint"></button><p id="missile-hint" class="small"></p></div>
+              <div id="strike-section" class="strike-section" hidden><div class="split"><h2 class="card-title"><svg aria-hidden="true"><use href="#i-ping"/></svg>Missile strike</h2><span class="stat-pill" id="missile-power"></span></div><button id="missile" class="strike wide" aria-describedby="missile-hint"><svg aria-hidden="true"><use href="#i-ping"/></svg><span id="missile-action"></span></button><div id="missile-batches" class="batch-actions" hidden><button type="button" class="secondary" data-batches="2"></button><button type="button" class="secondary" data-batches="3"></button></div><p id="missile-hint" class="small"></p></div>
               <button id="ping" class="text-button"><svg aria-hidden="true"><use href="#i-ping"/></svg>Ping on table</button>
-              <div class="train-section"><h2 class="card-title">Train at base</h2><button id="train" class="secondary wide"></button></div>
+              <div class="train-section"><h2 class="card-title">Train at base</h2><button id="train" class="secondary wide"></button><div id="train-batches" class="batch-actions" hidden><button type="button" class="secondary" data-batches="2"></button><button type="button" class="secondary" data-batches="3"></button></div></div>
             </div>
             <div id="upgrades-pane" role="tabpanel" aria-labelledby="tab-upgrades" hidden><h2 class="card-title">Research &amp; defenses</h2><div id="upgrades"></div>
               <div id="wall-card" class="upgrade wall-card" hidden><canvas id="wall-art" width="94" height="84" aria-hidden="true"></canvas><div><div class="split"><strong>Relay wall</strong></div><p class="small">Absorbs the first five points of incoming damage.</p></div><div class="upgrade-controls"><label for="fortify-site">Relay to fortify</label><select id="fortify-site"></select><p id="wall-hint" class="small"></p><button id="fortify" class="secondary wide" aria-describedby="wall-hint"></button></div></div>
@@ -88,11 +107,11 @@
               </div>
             </div>
           </section>
-          <section id="scores-card" class="panel module" hidden><div class="split"><h2 class="card-title"><svg aria-hidden="true"><use href="#i-bolt"/></svg>Relay charge</h2><span class="mono count">Goal 100</span></div><div id="scores"></div></section>
+          <section id="scores-card" class="panel module" hidden><div class="split"><h2 class="card-title"><svg aria-hidden="true"><use href="#i-bolt"/></svg><span id="score-heading">Relay charge</span></h2><span class="mono count">Goal 100</span></div><div id="scores"></div></section>
           <section id="result" class="panel module" hidden><div class="card-overline"><span class="active-dot"></span>Final result</div><h2 id="winner"></h2><button id="reset" class="primary wide" hidden>Return to lobby<svg aria-hidden="true"><use href="#i-arrow"/></svg></button></section>
         </aside>
       </div>
-      <details id="guide" class="guide"><summary><span><svg aria-hidden="true"><use href="#i-relay"/></svg>Field manual</span><svg aria-hidden="true"><use href="#i-chevron"/></svg></summary><div class="guide-body"><div><h3>Build your squad</h3><p>Your home base earns credits. Spend them to train squads, or upgrade income and training to prepare for a longer match.</p></div><div><h3>Capture a relay</h3><p>Choose a base or relay you own as From, then choose a relay as To. Send more squads than its defenses can stop. Your route stays selected for another order.</p></div><div id="combat-guide" hidden><h3>Strike and fortify</h3><p>Fire a missile at an enemy or neutral relay to weaken it. Research increases its damage. Build a wall at a relay you own to absorb five damage from approaching squads or missiles. You can rebuild once the wall is gone.</p><p id="turret-guide" hidden>Each relay you own can mount one turret alongside its wall. The turret fires automatically on approaching enemy squads. Capturing the relay removes its turret.</p></div><div><h3>Hold the basin</h3><p>Only squads can capture a relay. Each relay you hold earns charge. Reach 100 first, or have the most charge when nine minutes run out.</p></div></div></details>
+      <details id="guide" class="guide"><summary><span><svg aria-hidden="true"><use href="#i-relay"/></svg>Field manual</span><svg aria-hidden="true"><use href="#i-chevron"/></svg></summary><div class="guide-body"><div><h3>Build your squad</h3><p>Your home base earns credits. Spend them to train squads, or upgrade income and training to prepare for a longer match.</p></div><div><h3>Capture a relay</h3><p>Choose a base or relay you own as From, then choose a relay as To. Send more squads than its defenses can stop. Your route stays selected for another order.</p></div><div id="combat-guide" hidden><h3>Strike and fortify</h3><p>Fire a missile at an enemy or neutral relay to weaken it. Research increases its damage. Build a wall at a relay you own to absorb five damage from approaching squads or missiles. You can rebuild once the wall is gone.</p><p id="turret-guide" hidden>Each relay you own can mount one turret alongside its wall. The turret fires automatically on approaching enemy squads. Capturing the relay removes its turret.</p></div><div><h3>Hold the basin</h3><p>Only squads can capture a relay. Each relay you hold earns charge. <span id="surge-guide" hidden>Watch for the 15-second surge warning. From 1:00 to 1:30, the marked relay earns double charge for its current owner.</span> Reach 100 first, or have the most charge when nine minutes run out.</p></div></div></details>
     </main>
     <div class="toast" id="notice" aria-live="polite" role="status" hidden></div>
   </div>

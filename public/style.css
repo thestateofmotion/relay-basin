@@ -115,6 +115,23 @@ form button {margin-top:4px}
 .tabs {display:flex;gap:6px;border-bottom:1px solid var(--line);margin:-4px 0 17px}
 .tabs button {font-size:14px;font-weight:700;min-height:42px;padding:4px 3px 9px;min-width:70px;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--quiet)}
 .tabs button[aria-selected=true] {color:var(--acid);border-color:var(--acid)}
+.command-tabs {display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:0 0 16px;border:0}
+.command-tabs button {--tab-accent:#9acdd8;display:flex;align-items:center;justify-content:center;gap:8px;min-width:0;min-height:55px;padding:6px 8px;border:1px solid var(--line);border-radius:7px;background:#17201d;color:var(--muted);text-align:left;line-height:1.12}
+.command-tabs #tab-upgrades {--tab-accent:#efce80}
+.command-tabs button svg {color:var(--tab-accent);width:18px;height:18px}
+.command-tabs button small {display:block;font:500 10px/1.4 var(--mono);letter-spacing:0;margin-top:2px}
+.command-tabs button[data-ready=true] small {color:var(--tab-accent)}
+.command-tabs #tab-upgrades[data-ready=true] {border-color:#927a48}
+.command-tabs button[aria-selected=true] {border-color:var(--tab-accent);box-shadow:inset 0 -3px var(--tab-accent);color:var(--text);background:#293630}
+.command-tabs #tab-upgrades[aria-selected=true] {background:#393426;border-color:var(--tab-accent)}
+.upgrade-controls button:not(:disabled) {border-color:#a68b50}
+.route-scout {margin:-3px 0 13px;border-left:2px solid #83bac8;padding:4px 8px;color:#bbdfdf;font:600 12px/1.45 var(--mono)}
+.route-scout.threat {color:#f6c292;border-color:#eea46d}
+.batch-actions {display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.batch-actions .secondary {flex:1 1 auto;margin-top:0;min-height:44px;padding:5px 8px;font:600 11px/1.35 var(--mono)}
+.strike-section.armed .strike:not(:disabled) {color:#fff1de;background:#683722;border-color:#faab72;box-shadow:inset 0 0 0 1px #ed9e4926}
+.strike-section.armed .card-title svg,.strike-section.armed .stat-pill {color:#ffc08b}
+.strike-section.armed .batch-actions button {border-color:#ab734e}
 .order-hint {margin:4px 0 10px}
 .panel-link {align-items:center;display:inline-flex;gap:5px;font-size:12px;font-weight:650;text-decoration:none;min-height:32px}
 .panel-link svg {width:15px;height:15px}
@@ -276,6 +293,65 @@ select {display:block;margin-top:4px;font-size:14px;padding:8px 4px 8px 6px;text
 .room-unavailable main > :not(#missing-room) {display:none!important}
 #missing-room {margin-block:30px}
 #missing-room .small {margin-block:1rem}
+#mode-setup {margin-bottom:12px}
+#match-mode,.team-lineup select {font-size:16px}
+#team-preview {display:grid;gap:6px;margin-top:10px}
+.team-lineup {min-width:0;padding:8px 9px;background:#17231c;border-left:3px solid var(--team);border-radius:4px}
+.team-lineup h3 {color:var(--team);font-size:14px}
+.team-lineup ul {list-style:none;padding:0;margin:4px 0 0}
+.team-lineup li {display:flex;align-items:center;justify-content:space-between;gap:7px;min-height:24px;font-size:13px}
+.team-lineup li>span {min-width:0;overflow-wrap:anywhere}
+.team-lineup select {width:auto;max-width:54%;min-height:42px;margin:2px 0}
+.team-lineup .cpu-seat {color:var(--quiet)}
+.team-members {grid-area:members;display:flex;gap:3px 13px;flex-wrap:wrap;min-width:0;color:var(--muted);line-height:1.2;font-size:12px}
+.team-members>span {display:inline-flex;align-items:center;gap:5px;overflow-wrap:anywhere;min-width:0}
+.team-members .player-mark {width:6px;height:6px}
+.team-rankings {list-style:none;padding:0;margin:10px 0 0;display:grid;gap:5px}
+.team-rankings li {display:grid;align-items:center;grid-template-columns:auto minmax(0,1fr) auto auto;grid-template-areas:"rank name gain total" "members members members members";gap:3px 6px;background:#233027;border-left:3px solid var(--player);border-radius:4px;padding:7px}
+.team-rankings .score-rank {grid-area:rank;color:var(--player);font:700 12px var(--mono)}
+.team-rankings .score-name {grid-area:name;font-weight:650}
+.team-rankings .score-value {grid-area:total}
+.team-rankings .score-delta {grid-area:gain;color:var(--acid);font:650 12px var(--mono)}
+.surge-cue {
+  --signal:#ffe3a1;display:flex;position:sticky;top:env(safe-area-inset-top,0px);z-index:3;
+  align-items:center;gap:10px;min-width:0;margin:0 0 10px;padding:7px 12px;border:1px solid #75613b;
+  border-left:4px solid var(--signal);border-radius:6px;background:#352e20;color:var(--signal)
+}
+.surge-cue[data-phase="active"] {--signal:#d6fc90;background:#263921;border-color:#667e46;border-left-color:var(--signal)}
+.surge-icon {width:18px;height:18px}
+.surge-event {display:flex;gap:9px;align-items:baseline;min-width:0}
+#surge-phase,.surge-reward {font:650 10px var(--mono);letter-spacing:.045em;text-transform:uppercase;white-space:nowrap}
+#surge-title {color:var(--text);font-size:15px;line-height:1.1}
+#surge-owner {color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.surge-reward {margin-left:auto;padding:3px 6px;border:1px solid currentColor;border-radius:4px}
+#surge-clock {font:700 18px/1 var(--mono);font-variant-numeric:tabular-nums}
+.board.playing .surge-cue {position:static;flex:none;margin:0 0 3px;padding:5px 14px;gap:16px}
+.board.playing #surge-phase,.board.playing .surge-reward {font-size:clamp(11px,1vw,16px)}
+.board.playing #surge-title {font-size:clamp(18px,1.55vw,28px)}
+.board.playing #surge-owner {font-size:clamp(12px,1.2vw,21px)}
+.board.playing #surge-clock {font-size:clamp(22px,2.3vw,40px)}
+.board .ranked-list {display:grid;grid-template-columns:repeat(var(--rank-cols),minmax(0,1fr));padding:0;margin:0;gap:5px;list-style:none}
+.board .ranked-list li {position:relative;display:grid;min-width:0;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"rank name name" "total total gain";align-items:center;column-gap:5px;row-gap:2px;border-left:3px solid var(--player);border-radius:3px;padding:5px 7px;background:#222f28}
+.board .ranked-list li.front-runner {background:#34412c;box-shadow:inset 0 -2px #b9cd78}
+.board .ranked-list .score-rank {grid-area:rank;color:var(--player);font:700 clamp(11px,.9vw,15px)/1 var(--mono)}
+.board .ranked-list .score-name {grid-area:name;font-size:clamp(13px,1.1vw,21px);font-weight:600;line-height:1.1}
+.board .ranked-list .score-value {grid-area:total;justify-self:start;font-size:clamp(18px,1.7vw,32px);line-height:1.05;transform-origin:left center}
+.board .ranked-list .score-delta {grid-area:gain;color:#d9f69f;font:700 clamp(12px,1vw,18px)/1.2 var(--mono)}
+@media(max-width:1250px){
+  .board .ranked-list {grid-template-columns:repeat(var(--rank-cols-mid),minmax(0,1fr))}
+  .board .ranked-list li {grid-template-columns:auto minmax(0,1fr) auto auto;grid-template-areas:"rank name gain total";padding:5px}
+}
+@media(max-width:670px){
+  .surge-cue,.board.playing .surge-cue {gap:5px;padding:5px 7px}
+  .surge-event {gap:5px;flex-wrap:wrap}
+  #surge-owner,.surge-icon {display:none}
+  .surge-reward,.board.playing .surge-reward,#surge-phase,.board.playing #surge-phase {font-size:9px}
+  #surge-title,.board.playing #surge-title {font-size:13px}
+  #surge-clock,.board.playing #surge-clock {font-size:17px}
+  .board .ranked-list {grid-template-columns:repeat(var(--rank-cols-small),minmax(0,1fr));gap:2px}
+  .board .ranked-list li {padding:3px;column-gap:3px}
+  .board .ranked-list .score-value {font-size:16px}
+}
 @media (max-width:760px) {
   .online-intro {grid-template-columns:1fr;align-items:start;padding-block:28px}
   .online-copy {gap:14px}
@@ -295,3 +371,5 @@ select {display:block;margin-top:4px;font-size:14px;padding:8px 4px 8px 6px;text
   .board.playing #scores-card {gap:6px;padding:4px}
   .board.playing .score-list {grid-template-columns:repeat(auto-fit,minmax(min(100%,74px),1fr));column-gap:5px}
 }
+.board .ranked-list.team-rankings li {grid-template-columns:auto minmax(0,1fr) auto auto;grid-template-areas:"rank name gain total" "members members members members"}
+.board .team-members {font-size:clamp(11px,1vw,19px)}

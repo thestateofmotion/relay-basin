@@ -32,9 +32,11 @@ assert.equal(new Set(players.map(player => player.playerId)).size, 8);
 assert.equal((await post(endpoint('join'), { name: 'Ninth' })).status, 409);
 const first = { 'X-Player-Token': players[0].token };
 assert.equal((await post(endpoint('start'), {}, first)).status, 403);
+assert.equal((await post(endpoint('start'), {mode:'2v2'}, host)).status, 409);
 assert.equal((await post(endpoint('start'), {}, host)).status, 200);
 const own = await state(first);
 assert.equal(own.match.players.length, 8);
+assert.equal(own.match.mode, 'ffa');
 assert.ok(own.private.credits > 0);
 const sender = own.match.players.find(player => player.id === players[0].playerId);
 const target = own.match.nodes.find(node => node.kind === 'relay');
@@ -52,4 +54,67 @@ const lobby = await separate.json();
 assert.equal(lobby.canHost, false);
 assert.equal(lobby.seat, null);
 assert.equal(lobby.roster.length, 0);
-console.log('Passed: eight simultaneous seats, host permissions, squad movement, projector privacy, game clock, and room isolation.');
+
+const teamApi = name => new URL('api/' + name, another.joinUrl);
+const teamHost = { 'X-Host-Token': another.hostToken };
+const teamPlayers = [];
+for (const name of ['River', 'Glen']) {
+  const joined = await post(teamApi('join'), {name});
+  assert.equal(joined.status, 201);
+  teamPlayers.push(await joined.json());
+}
+const [river, glen] = teamPlayers;
+const riverHeaders = { 'X-Player-Token': river.token };
+const glenHeaders = { 'X-Player-Token': glen.token };
+const teamState = async (headers = {}) => {
+  const response = await fetch(teamApi('state'), {headers});
+  assert.equal(response.status, 200);
+  return response.json();
+};
+const teamOrder = async (headers, input, expected = 200) => {
+  const response = await post(teamApi('command'), input, headers);
+  assert.equal(response.status, expected);
+};
+const stale = {mode:'2v2',teamAssignments:{[river.playerId]:'amber',departed:'teal'}};
+assert.equal((await post(teamApi('start'), stale, teamHost)).status, 409);
+assert.equal((await teamState()).phase, 'lobby');
+const allies = {mode:'2v2',teamAssignments:{[river.playerId]:'teal',[glen.playerId]:'teal'}};
+assert.equal((await post(teamApi('start'), allies, teamHost)).status, 200);
+const start = await teamState(riverHeaders);
+assert.equal(start.match.mode, '2v2');
+assert.deepEqual(start.match.teams.map(t => [t.id,t.score]), [['amber',0],['teal',0]]);
+assert.deepEqual(start.match.players.map(p => [p.name,p.teamId,p.bot]), [
+  ['River','teal',false], ['Glen','teal',false], ['Kestrel CPU','amber',true], ['Flint CPU','amber',true]
+]);
+assert.equal(start.seat.id, river.playerId);
+const riverHome = start.match.players.find(p => p.id === river.playerId).home;
+const atHome = state => state.match.nodes.find(n => n.id === riverHome).units;
+await teamOrder(riverHeaders, {type:'train',batches:3}, 400);
+const rejected = await teamState(riverHeaders);
+assert.equal(atHome(rejected), atHome(start));
+assert.ok(rejected.private.credits >= start.private.credits);
+await teamOrder(riverHeaders, {type:'train',batches:2});
+const trained = await teamState(riverHeaders);
+assert.equal(atHome(trained), atHome(start) + 2 * start.private.trainSize);
+assert.ok(trained.private.credits < rejected.private.credits);
+
+const glenHome = start.match.players.find(p => p.id === glen.playerId).home;
+const salvo = {type:'missile',from:glenHome,to:'crown',batches:2};
+await teamOrder(glenHeaders, salvo, 400);
+assert(!(await teamState()).match.missiles.some(m => m.owner === glen.playerId));
+const deadline = Date.now() + 30000;
+let launchState = await teamState(glenHeaders);
+while (launchState.private.credits < 2 * launchState.private.missileCost && Date.now() < deadline) {
+  await delay(500);
+  launchState = await teamState(glenHeaders);
+}
+assert.ok(launchState.private.credits >= 2 * launchState.private.missileCost, 'Glen must earn enough to launch two missiles');
+await teamOrder(glenHeaders, salvo);
+const launched = await teamState(glenHeaders);
+const visible = [...launched.match.missiles, ...launched.match.impacts].filter(m => m.owner === glen.playerId);
+assert.equal(new Set(visible.map(m => m.id)).size, 2);
+assert.ok(launched.private.credits < launchState.private.credits);
+const teamBoard = await teamState();
+assert.equal(teamBoard.private, null);
+assert.deepEqual(teamBoard.match.players.map(p => p.teamId), ['teal','teal','amber','amber']);
+console.log('Passed eight-player FFA, host controls, public board, room isolation, 2v2 host picks and bot fill, batch training, and a two-missile salvo.');

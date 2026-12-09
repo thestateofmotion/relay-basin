@@ -9,8 +9,8 @@ const { spawn } = require('node:child_process');
 const { performance } = require('node:perf_hooks');
 const QRCode = require('./vendor/qrcode');
 const qrLevels = require('./vendor/qrcode/QRErrorCorrectLevel');
-const { createMatch, tick, command, publicView, playerView } = require('./engine.cjs');
-const RULES_VERSION = 4;
+const { tick, command, publicView, playerView, RULES_VERSION } = require('./engine.cjs');
+const { startMatch } = require('./lobby.cjs');
 
 const publicFiles = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
@@ -18,6 +18,7 @@ const publicFiles = new Map([
   ['/style.css', ['style.css', 'text/css; charset=utf-8']],
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
   ['/atlas.js', ['atlas.js', 'text/javascript; charset=utf-8']],
+  ['/travel.js', ['travel.js', 'text/javascript; charset=utf-8']],
 ]);
 
 function pickLanAddress() {
@@ -136,12 +137,9 @@ function createRoom({ port, lan }) {
         match = null;
       } else {
         if (match) return answer(res, 409, { error: 'The match has already started.' });
-        const players = roster();
-        if (!players.length) return answer(res, 409, { error: 'At least one commander must join.' });
-        if (players.length === 1) {
-          ['Kestrel', 'Flint', 'Tern'].forEach((name, i) => players.push({ id: `bot-${i}`, name: `${name} CPU`, bot: true }));
-        }
-        match = createMatch(players);
+        const started = startMatch(roster(), input);
+        if (started.error) return answer(res, 409, { error: started.error });
+        match = started.match;
       }
       return answer(res, 200, { ok: true });
     }

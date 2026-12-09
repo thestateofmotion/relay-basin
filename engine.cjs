@@ -1,12 +1,17 @@
 'use strict';
 
-const { randomUUID } = require('node:crypto');
+const { randomInt, randomUUID } = require('node:crypto');
+const { travelSeconds, turretApproach } = require('./public/travel.js');
 
+const RULES_VERSION = 6;
 const COLORS = ['#55d9ce', '#ff9568', '#ab9bff', '#f5d16a', '#7ac9ff', '#f497c8', '#aad676', '#e7d9bd'];
 const STEP = 0.25;
 const ROUND_SECONDS = 9 * 60;
 const TARGET_SCORE = 100;
 const SECONDS_PER_CHARGE = 6;
+const SURGE_WARNING_TICK = 45 / STEP;
+const SURGE_START_TICK = 60 / STEP;
+const SURGE_END_TICK = 90 / STEP;
 const MAX_LEVEL = 3;
 const UPGRADE_COSTS = { economy: [28, 48, 72], training: [32, 52, 80], missiles: [30, 50, 75] };
 const TRAIN_COST = 14;
@@ -19,6 +24,7 @@ const TURRET_WINDUP_TICKS = 1 / STEP;
 const TURRET_COOLDOWN_TICKS = 1.5 / STEP;
 const RAPID_COOLDOWN_TICKS = 0.75 / STEP;
 const MAP_SIZE = { width: 1280, height: 760 };
+const TEAMS = [{ id: 'amber', name: 'Amber' }, { id: 'teal', name: 'Teal' }];
 
 function incomeRate(player) {
   return 0.70 + player.economy * 0.35;
@@ -32,9 +38,13 @@ function missileDamage(player) {
   return 5 + player.missiles * 2;
 }
 
-function createMatch(roster) {
+function createMatch(roster, { mode = 'ffa' } = {}) {
   if (!Array.isArray(roster) || roster.length < 2 || roster.length > COLORS.length) {
     throw new RangeError('A match needs 2 to 8 commanders.');
+  }
+  if (mode !== 'ffa' && mode !== '2v2') throw new RangeError('Choose free-for-all or 2v2.');
+  if (mode === '2v2' && (roster.length !== 4 || TEAMS.some(team => roster.filter(p => p?.teamId === team.id).length !== 2))) {
+    throw new RangeError('2v2 requires two Amber and two Teal commanders.');
   }
   const ids = new Set();
   const players = roster.map((entry, index) => {
@@ -44,6 +54,7 @@ function createMatch(roster) {
     ids.add(entry.id);
     return {
       id: entry.id, name: String(entry.name || 'Commander ' + (index + 1)),
+      ...(mode === '2v2' ? { teamId: entry.teamId } : {}),
       bot: !!entry.bot, slot: index + 1, color: COLORS[index], home: 'base-' + (index + 1),
       score: 0, chargeTicks: 0, credits: 36, economy: 0, training: 0, missiles: 0,
       nextSupportTick: (28 + index * 3) / STEP, supportChoice: index % 3,
@@ -73,7 +84,8 @@ function createMatch(roster) {
     });
   });
   return {
-    matchId: randomUUID(), phase: 'playing', players, nodes, fleets: [], pings: [],
+    matchId: randomUUID(), phase: 'playing', mode, players, nodes, fleets: [], pings: [],
+    surgeNodeId: relayNames[randomInt(relayNames.length)][0],
     missiles: [], impacts: [], tickNumber: 0, remainderMicros: 0, nextFleetId: 1,
     nextMissileId: 1, turretShots: [], nextShotId: 1, winner: null, winners: []
   };
@@ -84,14 +96,27 @@ function nodeDistance(from, to) {
 }
 
 function travelTicks(match, from, to) {
-  const distance = nodeDistance(from, to);
-  // Give every seat the same opening travel time to its nearest relay.
-  const base = from.kind === 'base' ? from : to.kind === 'base' ? to : null;
-  if (base) {
-    const nearest = Math.min(...match.nodes.filter(n => n.kind === 'relay').map(n => nodeDistance(base, n)));
-    return Math.ceil((7.5 + (distance - nearest) / 56) / STEP);
-  }
-  return Math.ceil((3 + distance / 56) / STEP);
+  return travelSeconds(match, from, to) / STEP;
+}
+
+function sideOf(match, playerId) {
+  if (match.mode !== '2v2' || playerId === null) return playerId;
+  return match.players.find(p => p.id === playerId).teamId;
+}
+
+function teamScores(match) {
+  if (match.mode !== '2v2') return [];
+  const chargePeriod = SECONDS_PER_CHARGE / STEP;
+  return TEAMS.map(team => {
+    const ticks = match.players.filter(p => p.teamId === team.id)
+      .reduce((total, p) => total + p.score * chargePeriod + p.chargeTicks, 0);
+    return { ...team, score: Math.floor(ticks / chargePeriod) };
+  });
+}
+
+function batchCount(cmd) {
+  const count = Object.hasOwn(cmd, 'batches') ? cmd.batches : 1;
+  return Number.isInteger(count) && count >= 1 && count <= 3 ? count : 0;
 }
 
 function command(match, playerId, cmd) {
@@ -101,10 +126,13 @@ function command(match, playerId, cmd) {
   if (!cmd || typeof cmd !== 'object') return 'Choose an order.';
   switch (cmd.type) {
     case 'train': {
-      if (Math.floor(player.credits) < TRAIN_COST) return 'You need ' + TRAIN_COST + ' credits to train squads.';
+      const batches = batchCount(cmd);
+      if (!batches) return 'Choose 1, 2, or 3 training batches.';
+      const cost = TRAIN_COST * batches;
+      if (Math.floor(player.credits) < cost) return 'You need ' + cost + ' credits to train those squads.';
       const home = match.nodes.find(n => n.id === player.home);
-      player.credits -= TRAIN_COST;
-      home.units += trainSize(player);
+      player.credits -= cost;
+      home.units += trainSize(player) * batches;
       return null;
     }
     case 'upgrade': {
@@ -152,14 +180,19 @@ function command(match, playerId, cmd) {
       const from = match.nodes.find(n => n.id === cmd.from);
       const to = match.nodes.find(n => n.id === cmd.to);
       if (!from || from.owner !== playerId) return 'Choose a launch site you control.';
-      if (!to || to.kind !== 'relay' || to.owner === playerId) return 'Choose a neutral or rival relay.';
-      if (player.credits < MISSILE_COST) return 'You need ' + MISSILE_COST + ' credits to launch.';
-      player.credits -= MISSILE_COST;
+      if (!to || to.kind !== 'relay' || sideOf(match, to.owner) === sideOf(match, playerId)) return 'Choose a neutral or rival relay.';
+      const batches = batchCount(cmd);
+      if (!batches) return 'Choose 1, 2, or 3 missiles.';
+      const cost = MISSILE_COST * batches;
+      if (player.credits < cost) return 'You need ' + cost + ' credits to launch.';
+      player.credits -= cost;
       const duration = Math.ceil(travelTicks(match, from, to) / 3);
-      match.missiles.push({
-        id: 'm' + match.nextMissileId++, owner: playerId, from: from.id, to: to.id,
-        power: missileDamage(player), duration, arrival: match.tickNumber + duration
-      });
+      for (let i = 0; i < batches; i++) {
+        match.missiles.push({
+          id: 'm' + match.nextMissileId++, owner: playerId, from: from.id, to: to.id,
+          power: missileDamage(player), duration, arrival: match.tickNumber + duration
+        });
+      }
       return null;
     }
     case 'send': {
@@ -167,7 +200,7 @@ function command(match, playerId, cmd) {
       const to = match.nodes.find(n => n.id === cmd.to);
       if (!from || from.owner !== playerId) return 'Choose a base or relay you control.';
       if (!to || to.id === from.id) return 'Choose a different destination.';
-      if (to.kind === 'base' && to.owner !== playerId) return 'Rival headquarters are protected.';
+      if (to.kind === 'base' && to.owner !== playerId) return 'Only your own headquarters can receive your squads.';
       if (!Number.isSafeInteger(cmd.amount) || cmd.amount < 1 || cmd.amount > from.units) {
         return 'Choose between 1 and ' + from.units + ' available squads.';
       }
@@ -199,7 +232,7 @@ function landMissiles(match) {
   match.missiles = match.missiles.filter(missile => {
     if (missile.arrival > match.tickNumber) return true;
     const node = match.nodes.find(n => n.id === missile.to);
-    const power = node.owner === missile.owner ? 0 : missile.power;
+    const power = sideOf(match, node.owner) === sideOf(match, missile.owner) ? 0 : missile.power;
     const absorbed = Math.min(node.wall, power);
     const damage = Math.min(node.units, power - absorbed);
     node.wall -= absorbed;
@@ -216,12 +249,12 @@ function updateTurrets(match) {
   for (const relay of match.nodes) {
     const turret = relay.turret;
     if (!turret) continue;
-    const approach = turret.upgrade === 'range' ? 0.70 : 0.45;
+    const approach = turretApproach(turret.upgrade);
     const cooldown = turret.upgrade === 'rapid' ? RAPID_COOLDOWN_TICKS : TURRET_COOLDOWN_TICKS;
     let target = null;
     let nearest = Infinity;
     for (const fleet of match.fleets) {
-      if (fleet.to !== relay.id || fleet.owner === relay.owner || fleet.arrival <= now) continue;
+      if (fleet.to !== relay.id || fleet.arrival <= now || sideOf(match, fleet.owner) === sideOf(match, relay.owner)) continue;
       const remaining = (fleet.arrival - now) / fleet.duration;
       if (remaining > approach) continue;
       const from = match.nodes.find(n => n.id === fleet.from);
@@ -259,6 +292,18 @@ function updateTurrets(match) {
   }
 }
 
+function captureOwner(match, winningSide, arrivals) {
+  if (match.mode !== '2v2') return winningSide;
+  // The largest landing contribution earns control. A tie goes to the lower
+  // seat, independent of request order or a commander subdividing their fleet.
+  const contributions = new Map();
+  for (const fleet of arrivals) {
+    contributions.set(fleet.owner, (contributions.get(fleet.owner) || 0) + fleet.units);
+  }
+  const teammates = match.players.filter(p => p.teamId === winningSide);
+  return teammates.reduce((best, p) => (contributions.get(p.id) || 0) > (contributions.get(best.id) || 0) ? p : best).id;
+}
+
 function landFleets(match) {
   const arrivals = new Map();
   match.fleets = match.fleets.filter(fleet => {
@@ -271,27 +316,30 @@ function landFleets(match) {
     const destination = match.nodes.find(n => n.id === id);
     // Resolve simultaneous arrivals together, including any defending garrison.
     const defender = destination.owner;
-    const forces = new Map([[defender, destination.units]]);
+    const defendingSide = sideOf(match, defender);
+    const forces = new Map([[defendingSide, destination.units]]);
     let hostile = 0;
     for (const fleet of incoming) {
-      forces.set(fleet.owner, (forces.get(fleet.owner) || 0) + fleet.units);
-      if (fleet.owner !== defender) hostile += fleet.units;
+      const side = sideOf(match, fleet.owner);
+      forces.set(side, (forces.get(side) || 0) + fleet.units);
+      if (side !== defendingSide) hostile += fleet.units;
     }
     const blocked = Math.min(destination.wall, hostile);
     destination.wall -= blocked;
     if (blocked === hostile) {
-      destination.units = forces.get(defender);
+      destination.units = forces.get(defendingSide);
       continue;
     }
     // The wall repels simultaneous invaders in proportion to their forces.
     // Scale to whole integers until the final survivor count so equal armies
     // stay tied regardless of request order or how their fleets were split.
-    for (const [owner, units] of forces) {
-      forces.set(owner, units * (owner === defender ? hostile : hostile - blocked));
+    for (const [side, units] of forces) {
+      forces.set(side, units * (side === defendingSide ? hostile : hostile - blocked));
     }
     const ranked = [...forces].sort((a, b) => b[1] - a[1]);
     const survivors = Math.ceil((ranked[0][1] - (ranked[1]?.[1] || 0)) / hostile);
-    destination.owner = survivors > 0 ? ranked[0][0] : null;
+    if (survivors === 0) destination.owner = null;
+    else if (ranked[0][0] !== defendingSide) destination.owner = captureOwner(match, ranked[0][0], incoming);
     destination.units = survivors;
     if (destination.owner !== defender) {
       destination.wall = 0;
@@ -305,7 +353,7 @@ function botSupport(match, player, ownNodes, relays) {
   const unwalled = ownNodes.find(n => n.kind === 'relay' && n.wall === 0);
   const unarmed = ownNodes.find(n => n.kind === 'relay' && !n.turret);
   const upgradable = ownNodes.find(n => n.turret && !n.turret.upgrade);
-  const rivals = relays.filter(n => n.owner && n.owner !== player.id && n.units + n.wall >= 4);
+  const rivals = relays.filter(n => n.owner && sideOf(match, n.owner) !== sideOf(match, player.id) && n.units + n.wall >= 4);
   const target = rivals.sort((a, b) => b.units + b.wall - a.units - a.wall)[0];
   const choices = [
     unwalled && { type: 'fortify', node: unwalled.id, cost: WALL_COST },
@@ -350,22 +398,31 @@ function botTurn(match, player) {
   }
 
   // Each target is evaluated with the troops already moving toward it.
+  const announced = publicSurge(match);
+  const side = sideOf(match, player.id);
   let best = null;
   for (const to of relays) {
     const reinforcements = match.fleets.filter(f => f.to === to.id);
-    const friendly = reinforcements.filter(f => f.owner === player.id).reduce((sum, f) => sum + f.units, 0);
-    const hostile = reinforcements.filter(f => f.owner !== player.id).reduce((sum, f) => sum + f.units, 0);
-    const defense = to.units + to.wall + (to.owner === player.id ? friendly - hostile : hostile - friendly);
-    if (to.owner === player.id && defense >= 5) continue;
-    if (to.owner !== player.id && defense < 0) continue;
+    const defending = sideOf(match, to.owner) === side;
+    const friendly = reinforcements.filter(f => sideOf(match, f.owner) === side).reduce((sum, f) => sum + f.units, 0);
+    const hostile = reinforcements.filter(f => sideOf(match, f.owner) !== side).reduce((sum, f) => sum + f.units, 0);
+    const defense = to.units + to.wall + (defending ? friendly - hostile : hostile - friendly);
+    if (defending && defense >= 5) continue;
+    if (!defending && defense < 0) continue;
     for (const from of ownNodes) {
       if (from === to) continue;
       const available = from.units - (from.kind === 'relay' ? 5 : 0);
-      const required = to.owner === player.id ? 5 - defense : defense + 2;
+      const required = defending ? 5 - defense : defense + 2;
       if (available < Math.min(4, required)) continue;
-      if (to.owner !== player.id && available <= defense) continue;
+      if (!defending && available <= defense) continue;
       const amount = Math.min(available, Math.max(4, required + 2));
-      const priority = (to.owner === player.id && defense < 0 ? 8 : 0) - travelTicks(match, from, to) * STEP - Math.max(0, defense) * 0.35;
+      const travel = travelTicks(match, from, to);
+      const arrival = match.tickNumber + travel;
+      // Value only the bonus charge the group can still reach. Cap this below
+      // the existing eight-point priority for rescuing an endangered relay.
+      const boostedTicks = announced?.nodeId === to.id ? Math.max(0, SURGE_END_TICK - Math.max(SURGE_START_TICK, arrival)) : 0;
+      const surgeBonus = Math.min(3, boostedTicks * STEP / SECONDS_PER_CHARGE);
+      const priority = (defending && defense < 0 ? 8 : 0) + surgeBonus - travel * STEP - Math.max(0, defense) * 0.35;
       if (!best || priority > best.priority) best = { from: from.id, to: to.id, amount, priority };
     }
   }
@@ -374,12 +431,15 @@ function botTurn(match, player) {
 
 function step(match) {
   const chargePeriod = SECONDS_PER_CHARGE / STEP;
+  // The interval starting at 60s earns double; the interval starting at 90s earns normal charge.
+  const surgeOwner = match.tickNumber >= SURGE_START_TICK && match.tickNumber < SURGE_END_TICK
+    ? match.nodes.find(n => n.id === match.surgeNodeId)?.owner : null;
   match.tickNumber++;
   // Pay for the interval using the owners that held it for that interval.
   for (const player of match.players) {
     player.credits = Math.round((player.credits + incomeRate(player) * STEP) * 10000) / 10000;
     const held = match.nodes.filter(n => n.kind === 'relay' && n.owner === player.id).length;
-    player.chargeTicks += held;
+    player.chargeTicks += held + (surgeOwner === player.id ? 1 : 0);
     if (player.chargeTicks >= chargePeriod) {
       player.score += Math.floor(player.chargeTicks / chargePeriod);
       player.chargeTicks %= chargePeriod;
@@ -389,10 +449,12 @@ function step(match) {
   updateTurrets(match);
   landFleets(match);
   match.pings = match.pings.filter(p => p.end > match.tickNumber);
-  const bestScore = Math.max(...match.players.map(p => p.score));
+  const contenders = match.mode === '2v2' ? teamScores(match) : match.players;
+  const bestScore = Math.max(...contenders.map(c => c.score));
   if (bestScore >= TARGET_SCORE || match.tickNumber * STEP >= ROUND_SECONDS) {
     match.phase = 'ended';
-    match.winners = match.players.filter(p => p.score === bestScore).map(p => p.id);
+    const leaders = contenders.filter(c => c.score === bestScore).map(c => c.id);
+    match.winners = match.players.filter(p => leaders.includes(sideOf(match, p.id))).map(p => p.id);
     match.winner = match.winners.length === 1 ? match.winners[0] : null;
     return;
   }
@@ -414,11 +476,22 @@ function tick(match, dtSeconds) {
   }
 }
 
+function publicSurge(match) {
+  const time = match.tickNumber;
+  if (match.phase !== 'playing' || !match.surgeNodeId || time < SURGE_WARNING_TICK || time >= SURGE_END_TICK) return null;
+  const warning = time < SURGE_START_TICK;
+  const end = warning ? SURGE_START_TICK : SURGE_END_TICK;
+  return { nodeId: match.surgeNodeId, phase: warning ? 'warning' : 'active', secondsLeft: Math.ceil((end - time) * STEP) };
+}
+
 function publicView(match) {
   return {
     matchId: match.matchId, phase: match.phase, timeLeft: Math.max(0, Math.ceil(ROUND_SECONDS - match.tickNumber * STEP)),
-    mapSize: { ...MAP_SIZE }, targetScore: TARGET_SCORE, winner: match.winner, winners: [...match.winners],
-    players: match.players.map(({ id, name, slot, color, home, bot, score }) => ({ id, name, slot, color, home, bot, score })),
+    mode: match.mode || 'ffa', teams: teamScores(match),
+    mapSize: { ...MAP_SIZE }, surge: publicSurge(match), targetScore: TARGET_SCORE, winner: match.winner, winners: [...match.winners],
+    players: match.players.map(({ id, name, slot, color, home, bot, score, teamId }) => ({
+      id, name, slot, color, home, bot, score, ...(match.mode === '2v2' ? { teamId } : {})
+    })),
     nodes: match.nodes.map(({ turret, ...node }) => ({
       ...node, turret: !!turret, turretUpgrade: turret?.upgrade ?? null, turretTarget: turret?.target ?? null,
       turretAim: turret?.aim ? { ...turret.aim } : null
@@ -450,4 +523,4 @@ function playerView(match, id) {
   };
 }
 
-module.exports = { createMatch, tick, command, publicView, playerView };
+module.exports = { RULES_VERSION, createMatch, tick, command, publicView, playerView, travelSeconds };
