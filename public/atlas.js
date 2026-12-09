@@ -1032,6 +1032,7 @@
     let view = null, selection = {}, cachedTerrain = null, cachedKey = '';
     let frame = 0, effectTimer = 0, lastPaint = -Infinity, disposed = false;
     let surge = null, surgeEnds = 0;
+    let relaySignalAt = 0;
     let width = 0, height = 0, pixelRatio = 1, spriteScale = 1, transform = null;
     let hits = [], previousFleets = new Map(), previousMissiles = new Map(), targetsAt = 0, tweenMs = 150;
     const headings=new Map(), seenShots=new Set(), pulses=new Map(), nextRapidPort=new Map();
@@ -1206,7 +1207,8 @@
         (view.missiles || []).length || pulses.size || (view.impacts || []).some(impact => impact.ttl > (now-targetsAt)/1000);
       const showSurge=surge && now<surgeEnds;
       const hauling=view.phase==='playing' && view.miningConvoys?.length && now-targetsAt<850;
-      const animated = !reduced && view.phase !== 'ended' && (moving || turning || hauling || selection.preview || selection.to || showSurge);
+      const replaySignal = selection.ownershipReplay && selection.focusNode && now-relaySignalAt<1050;
+      const animated = !reduced && (replaySignal || (view.phase !== 'ended' && (moving || turning || hauling || selection.preview || selection.to || showSurge)));
       const minDelay = moving ? 45 : 90;
       if (needsFrame || now - lastPaint >= minDelay) {
         width = canvas.clientWidth;
@@ -1225,6 +1227,15 @@
     }
 
     function cameraFor(world,nodes) {
+      if (selection.ownershipReplay) {
+        const relays=nodes.filter(n=>n.kind==='relay');
+        const xs=relays.map(n=>n.x),ys=relays.map(n=>n.y);
+        const left=Math.min(...xs),right=Math.max(...xs),top=Math.min(...ys),bottom=Math.max(...ys);
+        const scale=Math.min(width/(world.width*Math.max(.60,right-left+.22)),height/(world.height*Math.max(.55,bottom-top+.25)));
+        const w=world.width*scale,h=world.height*scale;
+        return {x:width/2-(left+right)*w/2,y:height/2-(top+bottom)*h/2,w,h,
+          sx:scale,sy:scale,portrait:false,bounds:{left:0,right:width,top:0,bottom:height}};
+      }
       const hud=selection.battleHud && !selection.projector && !selection.preview;
       if(!hud) {
         const s=Math.min(width/world.width,height/world.height);
@@ -1383,7 +1394,7 @@
       const nodes = view.nodes || [], players = view.players || [];
       const world=view.mapSize?.width>0 && view.mapSize?.height>0 ? view.mapSize : originalMap;
       transform=cameraFor(world,nodes);
-      const hasMining=!!view.miningConvoys?.length;
+      const hasMining=!!view.miningConvoys?.length || !!view.mineSites;
       const key = world.width+'x'+world.height+'|'+transform.portrait+'|'+hasMining+'|'+nodes.map(n => n.id + '/' + n.x + '/' + n.y + '/' + n.kind).join('|');
       if (!cachedTerrain || key !== cachedKey) {
         cachedKey = key;
@@ -1451,6 +1462,10 @@
         ctx.save();
         ctx.translate(m.x,m.y);
         ctx.scale(spriteScale,spriteScale);
+        if (selection.ownershipReplay && n.kind==='base') {
+          ctx.scale(.65,.65);
+          ctx.globalAlpha=.72;
+        }
         if (m === from || m === to) {
           positionMarker(ctx,n.kind === 'base' ? 38 : 32,m === to,myColor);
         }
@@ -1484,7 +1499,24 @@
         if(pos) drawFleet(f,pos,ownerById);
       }
       for (const shot of view.missiles || []) drawMissile(shot,byId,ownerById,now);
-      hits = labelNodes(markers,ownerById,workings);
+      if (selection.ownershipReplay) {
+        const focus=byId.get(selection.focusNode);
+        if (focus) {
+          const elapsed=Math.max(0,now-relaySignalAt);
+          const color=ownerById.get(focus.node.owner)?.color || BRASS;
+          const r=clamp(spriteScale*33,19,38),x=focus.x,y=focus.y-spriteScale*9;
+          ctx.save();
+          ctx.beginPath();ctx.arc(x,y,r,0,TAU);ctx.lineWidth=5;ctx.strokeStyle='#17382f';ctx.stroke();
+          ctx.lineWidth=2.6;ctx.strokeStyle='#fff5c5';ctx.stroke();
+          if (!reduced && elapsed<1050) {
+            const t=elapsed/1050;
+            ctx.globalAlpha=(1-t)*.95;ctx.lineWidth=4-2*t;ctx.strokeStyle=color;
+            ctx.beginPath();ctx.arc(x,y,r+5+t*24,0,TAU);ctx.stroke();
+          }
+          ctx.restore();
+        }
+        hits=labelNodes(markers.filter(m=>m.node.kind==='relay'),ownerById,workings);
+      } else hits=labelNodes(markers,ownerById,workings);
       for(const cue of pulses.values()) {
         const m=byId.get(cue.node);
         if(m) drawPulse(m,cue,now);
@@ -1723,7 +1755,7 @@
 
     function labelNodes(markers,owners,workings) {
       const compact = width < 530 && !selection.projector;
-      const font = selection.projector ? clamp(width/86,14,24) : compact ? (selection.battleHud?11:10) : clamp(width/76,11,15);
+      const font = selection.ownershipReplay ? clamp(width/37,11,16) : selection.projector ? clamp(width/86,14,24) : compact ? (selection.battleHud?11:10) : clamp(width/76,11,15);
       ctx.font = '600 ' + font + 'px system-ui, sans-serif';
       ctx.textBaseline = 'middle';
       const ordered = markers.slice().sort((a,b) =>
@@ -1746,6 +1778,7 @@
         const n = m.node, owner = owners.get(n.owner);
         const color = owner?.color || BRASS;
         let name = n.kind === 'base' && owner ? owner.name : (n.name || n.id);
+        if (selection.ownershipReplay) name=name.replace(/\s+Relay$/i,'');
         if (compact) name = name.replace(/\s+Relay$/i,'').slice(0,12);
         const role = n.id===selection.to ? 'TO' : n.id===selection.from ? 'FROM' : '';
         const text = (role ? role+'  ' : '')+name+(Number.isFinite(n.units) ? ' · ' + n.units : '');
@@ -1824,6 +1857,7 @@
         recordShots(nextView,now);
       }
       view = nextView;
+      if (nextSelection.focusKey!==selection.focusKey || nextSelection.focusNode!==selection.focusNode) relaySignalAt=performance.now();
       selection = nextSelection || {};
       const priorSurge=surge;
       const candidate=view.surge;

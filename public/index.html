@@ -11,10 +11,12 @@
   <link rel="stylesheet" href="/debrief.css">
   <script defer src="/travel.js"></script>
   <script defer src="/atlas.js"></script>
+  <script defer src="/replay-map.js"></script>
   <script defer src="/panel-chrome.js"></script>
   <script defer src="/window-layout.js"></script>
   <script defer src="/battle.js"></script>
   <script defer src="/debrief.js"></script>
+  <script defer src="/board-sound.js"></script>
   <script defer src="/app.js"></script>
 </head>
 <body>
@@ -43,6 +45,8 @@
     <symbol id="i-detail" viewBox="0 0 24 24"><path d="M3 6h6m4 0h8M3 12h10m4 0h4M3 18h3m4 0h11"/><circle cx="11" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="8" cy="18" r="2"/></symbol>
     <symbol id="i-pin" viewBox="0 0 24 24"><path d="m14 3 7 7-2 1-2-1-4 5v3l-3-3-6 6-1-1 6-6-3-3h3l5-4-1-2z"/></symbol>
     <symbol id="i-skip" viewBox="0 0 24 24"><path d="m4 5 11 7L4 19zM19 5v14"/></symbol>
+    <symbol id="i-sound" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zm12-1a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></symbol>
+    <symbol id="i-muted" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zm13 0 5 6m0-6-5 6"/></symbol>
     <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 11a8 8 0 1 1 2 7m-2-13v6h6"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
   </svg>
@@ -50,7 +54,7 @@
     <header class="masthead">
       <div class="brand" data-hud-edge="top"><span class="brand-icon"><svg aria-hidden="true"><use href="#i-mark"/></svg></span><span>Relay Basin</span></div>
       <span class="mast-divider"></span><span class="mast-tag mono">Real-time strategy</span>
-      <div class="header-actions"><span id="connection" class="connection mono"><i></i>Connecting</span><a href="/board" target="_blank" rel="noopener" class="head-action" id="project-link" data-hud-edge="top" aria-label="Open projector view" title="Open projector view"><svg aria-hidden="true"><use href="#i-project"/></svg><span class="hud-label">Projector view</span><small class="hud-help-only">Share the map.</small></a><button class="head-action" type="button" id="fullscreen" aria-label="Toggle fullscreen" hidden><svg aria-hidden="true"><use href="#i-expand"/></svg><span class="hud-label">Fullscreen</span><small class="hud-help-only">Use the whole screen.</small></button></div>
+      <div class="header-actions"><span id="connection" class="connection mono"><i></i>Connecting</span><a href="/board" target="_blank" rel="noopener" class="head-action" id="project-link" data-hud-edge="top" aria-label="Open projector view" title="Open projector view"><svg aria-hidden="true"><use href="#i-project"/></svg><span class="hud-label">Projector view</span><small class="hud-help-only">Share the map.</small></a><button class="head-action" type="button" id="board-sound" aria-pressed="false" hidden><svg class="board-speaker-off" aria-hidden="true"><use href="#i-muted"/></svg><svg class="board-speaker-on" aria-hidden="true"><use href="#i-sound"/></svg><span data-sound-label>Sound off</span></button><button class="head-action" type="button" id="fullscreen" aria-label="Toggle fullscreen" hidden><svg aria-hidden="true"><use href="#i-expand"/></svg><span class="hud-label">Fullscreen</span><small class="hud-help-only">Use the whole screen.</small></button></div>
     </header>
     <main>
       <section id="missing-room" class="panel module" hidden><h1>Room unavailable</h1><p class="small">Check the invite link with your host, or start a new game.</p><a href="/" class="primary">Back to Relay Basin</a></section>
@@ -73,6 +77,11 @@
           </div>
         </header>
         <div class="debrief-grid">
+          <section id="debrief-replay-map-card" class="debrief-card" aria-labelledby="debrief-replay-map-title" hidden>
+            <div class="debrief-card-head"><svg aria-hidden="true"><use href="#i-map"/></svg><h2 id="debrief-replay-map-title">Relay control</h2></div>
+            <div class="replay-map-frame"><canvas id="debrief-replay-map" role="img" aria-label="Basin relay ownership"></canvas><span class="replay-map-cutoff" hidden>Relay ownership recording ends here</span></div>
+            <p id="debrief-replay-site"></p>
+          </section>
           <section id="debrief-chart-card" class="debrief-card debrief-chart-card" aria-labelledby="debrief-chart-title">
             <div class="debrief-card-head"><svg aria-hidden="true"><use href="#i-move"/></svg><h2 id="debrief-chart-title">Charge over time</h2></div>
             <figure class="debrief-figure">

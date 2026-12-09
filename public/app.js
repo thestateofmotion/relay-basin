@@ -65,7 +65,8 @@
   const seenImpacts = new Set()
   let boardNeedsBaseline = true
   const atlas = window.BasinAtlas.mount(byId("atlas"), {onSelect: chooseNode})
-  const debrief = window.BasinDebrief.mount(byId("result"), {projector:isBoard})
+  const boardSound = isBoard ? window.BasinBoardSound.mount(byId("board-sound")) : null
+  const debrief = window.BasinDebrief.mount(byId("result"), {projector:isBoard,sound:boardSound})
   let mapPlaceholder = null
   const battle = window.BattleControls.mount({
     storage,
@@ -387,6 +388,21 @@
     }
     const before = previous.match
     const now = next.match
+    const captures = now.nodes.filter(site => {
+      const old = before.nodes.find(s => s.id === site.id)
+      return site.kind === "relay" && site.owner && old && old.owner !== site.owner
+    })
+    const surge = now.surge?.phase === "active" && now.surge.nodeId
+    const leader = match => {
+      const sides = match.mode === "2v2" ? match.teams : match.players
+      const best = Math.max(...sides.map(side => side.score))
+      const top = sides.filter(side => side.score === best)
+      return best > 0 && top.length === 1 ? top[0].id : null
+    }
+    const top = leader(now)
+    if (surge && (before.surge?.phase !== "active" || captures.some(site => site.id === surge))) boardSound.play("surge")
+    else if (top && top !== leader(before)) boardSound.play("lead")
+    else if (captures.length) boardSound.play("capture")
     if (freshHits.length) {
       const hitSites = new Set(freshHits.map(hit => hit.node))
       const site = now.nodes.find(site => site.id === freshHits[0].node)
@@ -399,10 +415,6 @@
       tableCallout = {message:headline+" · "+damage+shield,until:Date.now()+4500}
       return
     }
-    const captures = now.nodes.filter(site => {
-      const old = before.nodes.find(s => s.id === site.id)
-      return site.kind === "relay" && site.owner && old && old.owner !== site.owner
-    })
     const newPings = now.pings.filter(ping => {
       const old = before.pings.find(p => p.owner === ping.owner && p.node === ping.node)
       return !old || ping.ttl > old.ttl

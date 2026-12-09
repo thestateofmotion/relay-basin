@@ -10,6 +10,8 @@ const ROUND_SECONDS = 9 * 60;
 const TARGET_SCORE = 100;
 const SECONDS_PER_CHARGE = 6;
 const REPORT_INTERVAL_TICKS = 15 / STEP;
+const MAX_REPLAY_CAPTURES = 256;
+const RECENT_CAPTURE_SECONDS = 15;
 const SURGE_WARNING_TICK = 45 / STEP;
 const SURGE_START_TICK = 60 / STEP;
 const SURGE_END_TICK = 90 / STEP;
@@ -122,6 +124,11 @@ function createMatch(roster, { mode = 'ffa' } = {}) {
     nextMissileId: 1, turretShots: [], nextShotId: 1, winner: null, winners: [],
     tracking: {
       seriesIds, reason: null, timeline: [{ seconds: 0, scores: seriesIds.map(() => 0) }],
+      replay: {
+        initialOwners: Object.fromEntries(nodes.filter(n => n.kind === 'relay').map(n => [n.id, n.owner])),
+        events: [], captureCount: 0, captureCutoffSeconds: null, recentByNode: {},
+        leaderMask: (1 << seriesIds.length) - 1
+      },
       stats: players.map(({ id }) => ({ id, captures: 0, squadsSent: 0, squadsTrained: 0, oreDelivered: 0, missilesLaunched: 0 }))
     }
   };
@@ -359,6 +366,7 @@ function captureOwner(match, winningSide, arrivals) {
 
 function landFleets(match) {
   const arrivals = new Map();
+  const changes = [];
   match.fleets = match.fleets.filter(fleet => {
     if (fleet.arrival > match.tickNumber) return true;
     if (!arrivals.has(fleet.to)) arrivals.set(fleet.to, []);
@@ -400,8 +408,12 @@ function landFleets(match) {
       if (match.tracking && destination.kind === 'relay' && destination.owner !== null) {
         match.tracking.stats.find(p => p.id === destination.owner).captures++;
       }
+      if (match.tracking?.replay && destination.kind === 'relay') {
+        changes.push({ nodeId: id, fromOwner: defender, toOwner: destination.owner });
+      }
     }
   }
+  return changes;
 }
 
 function botSupport(match, player, ownNodes, relays) {
@@ -497,10 +509,63 @@ function botTurn(match, player) {
   if (best) command(match, player.id, { type: 'send', ...best });
 }
 
+function surgeActive(tickNumber) {
+  return tickNumber >= SURGE_START_TICK && tickNumber < SURGE_END_TICK;
+}
+
+function recentLeadCapture(match, side, seconds) {
+  let latest = null;
+  for (const capture of Object.values(match.tracking.replay.recentByNode)) {
+    if (seconds - capture.seconds > RECENT_CAPTURE_SECONDS || sideOf(match, capture.owner) !== side) continue;
+    // A relay lost on this tick supplied the old owner for the interval, but
+    // cannot be presented as a capture still held by the new leader.
+    if (match.nodes.find(n => n.id === capture.nodeId).owner !== capture.owner) continue;
+    if (!latest || capture.seconds > latest.seconds || (capture.seconds === latest.seconds && capture.nodeId < latest.nodeId)) {
+      latest = capture;
+    }
+  }
+  if (!latest) return null;
+  return { ...latest, surge: latest.nodeId === match.surgeNodeId && surgeActive(match.tickNumber - 1) };
+}
+
+function recordReplayTick(match, contenders, bestScore, seconds, changes) {
+  const replay = match.tracking?.replay;
+  if (!replay) return;
+  let mask = 0;
+  for (let i = 0; i < contenders.length; i++) {
+    if (contenders[i].score === bestScore) mask |= 1 << i;
+  }
+  if (mask === replay.leaderMask && changes.length === 0) return;
+  const scores = contenders.map(c => c.score);
+  // The interval's charge is settled before simultaneous landings. A capture
+  // on this boundary cannot be associated with the score from that interval.
+  if (mask !== replay.leaderMask) {
+    // Every change to the leading set needs a new charge point. Five relays
+    // over 540s plus 30s of surge can award at most 455 points in total.
+    const leaders = contenders.filter(c => c.score === bestScore).map(c => c.id);
+    const capture = leaders.length === 1 ? recentLeadCapture(match, leaders[0], seconds) : null;
+    replay.events.push({ type: 'lead', seconds, scores, leaders, capture });
+    replay.leaderMask = mask;
+  }
+  changes.sort((a, b) => a.nodeId < b.nodeId ? -1 : a.nodeId > b.nodeId ? 1 : 0);
+  for (const change of changes) {
+    const { nodeId, toOwner } = change;
+    const surge = nodeId === match.surgeNodeId && surgeActive(match.tickNumber);
+    if (toOwner === null) delete replay.recentByNode[nodeId];
+    else replay.recentByNode[nodeId] = { seconds, nodeId, owner: toOwner, surgeAtCapture: surge };
+    if (replay.captureCount < MAX_REPLAY_CAPTURES) {
+      replay.events.push({ type: 'capture', seconds, ...change, surge, scores });
+      replay.captureCount++;
+    } else if (replay.captureCutoffSeconds === null) {
+      replay.captureCutoffSeconds = seconds;
+    }
+  }
+}
+
 function step(match) {
   const chargePeriod = SECONDS_PER_CHARGE / STEP;
   // The interval starting at 60s earns double; the interval starting at 90s earns normal charge.
-  const surgeOwner = match.tickNumber >= SURGE_START_TICK && match.tickNumber < SURGE_END_TICK
+  const surgeOwner = surgeActive(match.tickNumber)
     ? match.nodes.find(n => n.id === match.surgeNodeId)?.owner : null;
   match.tickNumber++;
   // Pay for the interval using the owners that held it for that interval.
@@ -516,11 +581,12 @@ function step(match) {
   }
   landMissiles(match);
   updateTurrets(match);
-  landFleets(match);
+  const changes = landFleets(match);
   match.pings = match.pings.filter(p => p.end > match.tickNumber);
   const contenders = match.mode === '2v2' ? teamScores(match) : match.players;
   const bestScore = Math.max(...contenders.map(c => c.score));
   const seconds = match.tickNumber * STEP;
+  recordReplayTick(match, contenders, bestScore, seconds, changes);
   const ended = bestScore >= TARGET_SCORE || seconds >= ROUND_SECONDS;
   if (match.tracking && (ended || match.tickNumber % REPORT_INTERVAL_TICKS === 0)) {
     match.tracking.timeline.push({ seconds, scores: contenders.map(c => c.score) });
@@ -564,7 +630,11 @@ function publicView(match) {
   const report = match.phase === 'ended' && tracking?.reason ? {
     durationSeconds: match.tickNumber * STEP, reason: tracking.reason, seriesIds: [...tracking.seriesIds],
     stats: tracking.stats.map(row => ({ ...row })),
-    timeline: tracking.timeline.map(point => ({ seconds: point.seconds, scores: [...point.scores] }))
+    timeline: tracking.timeline.map(point => ({ seconds: point.seconds, scores: [...point.scores] })),
+    ...(tracking.replay ? {
+      initialOwners: { ...tracking.replay.initialOwners }, events: structuredClone(tracking.replay.events),
+      captureCutoffSeconds: tracking.replay.captureCutoffSeconds
+    } : {})
   } : null;
   return {
     matchId: match.matchId, phase: match.phase, report, timeLeft: Math.max(0, Math.ceil(ROUND_SECONDS - match.tickNumber * STEP)),

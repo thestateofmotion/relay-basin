@@ -87,7 +87,9 @@ A local Wi-Fi game stays in memory until the host process closes. Online rooms s
 
 Your phone opens on your own operations. See how many squads you trained and sent, how many missiles you launched, how much ore your rigs delivered in credits, and how many relays you captured. Taking back a lost relay counts as another capture. **Relays held at finish** shows how many you kept.
 
-The projector replays the charge race before revealing the winner. Watch the graph draw and the standings change with each recorded score. Free-for-all follows individual commanders, and 2v2 follows each team's pooled charge. You can skip to the result or play the replay again. Phones show their stats immediately, and projectors set to reduced motion open on the result.
+The projector replays the charge race before revealing the winner. The map lights the relay that changed hands and briefly holds on key moments. When a side takes the lead within 15 seconds of a capture it still holds, the replay can highlight that same relay as the standings swap. It prioritizes captures of the active surge relay. Free-for-all follows individual commanders, and 2v2 follows each team's pooled charge. Earlier recordings with only score history replay the graph and standings.
+
+Tap **Sound off** on the projector to enable the capture, surge, lead-change and finish cues. The four ElevenLabs clips ship with the game and play locally. Tap **Sound on** to mute. You can skip to the result or watch the replay again. Phones show their stats immediately, and projectors set to reduced motion open on the result.
 
 After the reveal, the projector shows totals for the whole field. Choose any commander to inspect their contribution, open **Score history** for the numbers, or open **Final battlefield** to see who held each relay. Rounds started before reporting was added show their final standings and territory.
 

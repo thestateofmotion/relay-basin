@@ -49,15 +49,92 @@
     const recorded = ranked.filter(side=>side.members.some(p=>ids.has(p.id)) || ids.has(side.id))
     return recorded.length ? recorded : ranked.filter(side=>known(side.score) && side.score===ranked[0]?.score)
   }
+
+  function recordedTurns(match,sides,timeline) {
+    const raw=match.report.events
+    if (!Array.isArray(raw) || !raw.length) return {points:timeline,events:[]}
+    const players=new Map(match.players.map(p=>[p.id,p]))
+    const relays=new Map((match.nodes || []).filter(n=>n.kind==="relay").map(n=>[n.id,n]))
+    const samples=new Map(timeline.map(p=>[p.seconds,p]))
+    const events=[],captures=new Map(),end=timeline[timeline.length-1].seconds
+    for (const e of raw) {
+      if (!e || !known(e.seconds) || e.seconds>end || !Array.isArray(e.scores) ||
+        e.scores.length!==sides.length || !e.scores.every(known)) continue
+      const same=samples.get(e.seconds)
+      if (same && same.scores.some((n,i)=>e.scores[i]!==n)) continue
+      let turn
+      if (e.type==="capture") {
+        const relay=relays.get(e.nodeId),player=players.get(e.toOwner)
+        if (!relay || (e.toOwner!==null && !player)) continue
+        const side=player && sides.find(s=>s.members.some(p=>p.id===player.id))
+        const context=match.mode==="2v2" && side ? " for "+side.name : ""
+        const caption=player ? player.name+" captures "+relay.name+context+(e.surge ? " during the surge." : ".") :
+          relay.name+" goes neutral"+(e.surge ? " during the surge." : ".")
+        turn={type:e.type,seconds:e.seconds,nodeId:relay.id,caption,surge:e.surge===true,sideId:side?.id,owner:e.toOwner}
+        captures.set(JSON.stringify([e.seconds,relay.id,e.toOwner]),turn)
+      } else if (e.type==="lead") {
+        const best=Math.max(...e.scores),front=sides.filter((s,i)=>e.scores[i]===best)
+        if (!Array.isArray(e.leaders) || front.length!==e.leaders.length || !front.every(s=>e.leaders.includes(s.id))) continue
+        const lead=front[0],link=e.capture
+        const prior=link && captures.get(JSON.stringify([link.seconds,link.nodeId,link.owner]))
+        // A relay association comes from the simulation. Never attach the most recent capture by proximity.
+        const capture=front.length===1 && prior && prior.sideId===lead.id && prior.seconds<e.seconds ? prior : null
+        const names=front.map(s=>s.name)
+        const caption=front.length===1 ? lead.name+" takes the lead with "+best+" charge"+
+          (capture ? " while holding "+relays.get(capture.nodeId).name+"." : ".") :
+          (names.length===2 ? names.join(" and ") : names.length+" commanders")+" tie for first at "+best+" charge."
+        turn={type:e.type,seconds:e.seconds,nodeId:capture?.nodeId || null,caption,capture,
+          surge:!!(capture && (link.surgeAtCapture || link.surge)),sideId:lead.id}
+      } else continue
+      turn.id=e.type+"-"+events.length
+      turn.mapFocus={id:turn.id,kind:turn.type,nodeId:turn.nodeId,seconds:turn.seconds}
+      turn.score=e.scores[sides.findIndex(s=>s.id===turn.sideId)]
+      events.push(turn)
+      if (!same) samples.set(e.seconds,{seconds:e.seconds,scores:e.scores})
+    }
+    const points=[...samples.values()].sort((a,b)=>a.seconds-b.seconds)
+    if (points.some((p,i)=>i && p.scores.some((n,j)=>n<points[i-1].scores[j]))) return {points:timeline,events:[]}
+    return {points,events:events.sort((a,b)=>a.seconds-b.seconds)}
+  }
+
+  function replayPlan(history,baseMs) {
+    const holds=[],events=history.events,chosen=new Map()
+    const linked=events.filter(e=>e.type==="lead" && e.capture)
+    const pair=linked.find(e=>e.capture.surge) || linked.find(e=>e.surge) || linked[0]
+    const pick=e=>{if (e && chosen.size<3 && !chosen.has(e.seconds)) chosen.set(e.seconds,e)}
+    if (pair) {pick(pair.capture);pick(pair)}
+    pick(events.find(e=>e.type==="capture" && e.surge))
+    pick(events.find(e=>e.type==="capture" && e.owner!=null))
+    pick(events.find(e=>e.type==="lead"))
+    let extra=0
+    for (const e of [...chosen.values()].sort((a,b)=>a.seconds-b.seconds)) {
+      const start=baseMs*e.seconds/history.end+extra,dwell=1150
+      holds.push({event:e,start,end:start+dwell})
+      extra+=dwell
+    }
+    return {holds,duration:baseMs+extra}
+  }
+
+  function replayPosition(plan,elapsed,end,baseMs) {
+    let travel=elapsed
+    for (const hold of plan.holds) {
+      if (elapsed<hold.start) break
+      if (elapsed<hold.end) return {time:hold.event.seconds,hold:hold.event}
+      travel-=hold.end-hold.start
+    }
+    return {time:Math.min(end,Math.max(0,travel/baseMs*end)),hold:null}
+  }
+
   function race(match,ranked) {
     const report = match.report
     if (!report || !Array.isArray(report.seriesIds) || !Array.isArray(report.timeline)) return null
     const sides = report.seriesIds.map(id=>ranked.find(s=>s.id===id))
     if (!sides.length || sides.some(s=>!s) || new Set(report.seriesIds).size!==sides.length) return null
-    const points = report.timeline
-    if (points.length<2 || !points.every((p,i)=>known(p?.seconds) &&
-      (!i || p.seconds>points[i-1].seconds) && Array.isArray(p.scores) &&
-      p.scores.length===sides.length && p.scores.every((n,side)=>known(n) && (!i || n>=points[i-1].scores[side])))) return null
+    const timeline = report.timeline
+    if (timeline.length<2 || !timeline.every((p,i)=>known(p?.seconds) &&
+      (!i || p.seconds>timeline[i-1].seconds) && Array.isArray(p.scores) &&
+      p.scores.length===sides.length && p.scores.every((n,side)=>known(n) && (!i || n>=timeline[i-1].scores[side])))) return null
+    const {points,events}=recordedTurns(match,sides,timeline)
     const end = points[points.length-1].seconds
     if (!end) return null
     // Several commanders can share their entire recorded trajectory, including at zero.
@@ -70,7 +147,7 @@
       if (group.indices.length>1) { group.color="#dfddc3"; group.dash="5 3" }
       same.set(pattern,group)
     }
-    return {sides,points,end,groups:[...same.values()]}
+    return {sides,points,end,events,groups:[...same.values()]}
   }
 
   function highlight(ranked,winners,history,stats) {
@@ -95,12 +172,14 @@
     return ""
   }
 
-  function mount(root,{projector=false}={}) {
+  function mount(root,{projector=false,sound=null}={}) {
     const get = id=>root.querySelector("#"+id)
     const selector = get("debrief-selector")
     const chart = get("debrief-chart")
     const art = get("debrief-art")
     const again = get("debrief-replay"), skip = get("debrief-skip")
+    const mapCard=get("debrief-replay-map-card")
+    const replayMap=projector && mapCard ? window.BasinReplayMap?.mount(mapCard) : null
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)")
     const played = new Set()
     const replayMs = 8000
@@ -243,17 +322,18 @@
     }
 
     function chartSize() {
-      const width=Math.max(265,Math.min(760,Math.round(chart.clientWidth || 620)))
+      const compact=!!replay && chart.clientWidth>0 && chart.clientWidth<180
+      const width=Math.max(compact ? 90 : 265,Math.min(760,Math.round(chart.clientWidth || 620)))
       const height=replay && chart.clientHeight && chart.clientWidth ?
-        Math.max(140,Math.round(chart.clientHeight*width/chart.clientWidth)) : width<440 ? 170 : 205
-      return {width,height,key:width+"x"+height}
+        Math.max(compact ? 64 : 140,Math.round(chart.clientHeight*width/chart.clientWidth)) : width<440 ? 170 : 205
+      return {width,height,compact,key:width+"x"+height}
     }
     function drawChart() {
       const history = current?.history
       if (!history || !chart) return
-      const {width,height,key}=chartSize()
+      const {width,height,compact,key}=chartSize()
       lastChartSize=key
-      const left=34,right=20,top=23,bottom=38
+      const left=compact?24:34,right=compact?8:20,top=compact?7:23,bottom=compact?20:38
       const peak=Math.max(1,...history.points.map(p=>Math.max(...p.scores)))
       const magnitude=10**Math.floor(Math.log10(Math.max(1,peak/4)))
       const step=([1,2,5,10].find(n=>n*magnitude>=peak/4) || 10)*magnitude
@@ -262,23 +342,25 @@
       const y=v=>top+(1-v/ceiling)*(height-top-bottom)
       const player=current.players.find(p=>p.id===selected)
       const chosen=current.teamGame ? player?.teamId : selected
+      const stepped=history.events.length>0
+      const traceDescription=stepped ? "Each step shows the latest recorded score." : "Lines connect sampled scores."
       const items=[svgElement("title",{id:"debrief-chart-name"},"Relay charge over time"),
-        svgElement("desc",{id:"debrief-chart-description"},replay ? "A replay of recorded relay charge. The standings show scores at the most recent sample." :
+        svgElement("desc",{id:"debrief-chart-description"},replay ? "A replay of recorded relay charge. "+traceDescription+" The standings show scores at the most recent sample." :
           history.sides.length+" competitors at "+history.points.length+
-          " recorded times. Lines connect sampled scores. Matching histories share a line. Exact scores follow in the score history table.")]
+          " recorded times. "+traceDescription+" Matching histories share a line. Exact scores follow in the score history table.")]
       chart.setAttribute("viewBox","0 0 "+width+" "+height)
       chart.setAttribute("role","img")
       chart.setAttribute("aria-labelledby","debrief-chart-name debrief-chart-description")
       const annotation=(value,xx,yy,anchor="start")=>svgElement("text",{x:xx,y:yy,"text-anchor":anchor,
-        fill:"#bdccd4","font-family":"system-ui,sans-serif","font-size":11},value)
-      items.push(annotation("Charge",left,13))
+        fill:"#bdccd4","font-family":"system-ui,sans-serif","font-size":compact ? 9.5 : 11},value)
+      if (!compact) items.push(annotation("Charge",left,13))
       for (let n=0;n<=ceiling;n+=step) {
         items.push(svgElement("path",{d:"M"+left+" "+y(n)+"H"+(width-right),stroke:n ? "#405560" : "#8399a3","stroke-width":1,
           "stroke-dasharray":n ? "2 4" : "none"}),annotation(n,left-7,y(n)+4,"end"))
       }
-      const ticks=new Set([0,Math.floor(history.end/2),history.end])
+      const ticks=new Set(compact ? [0,history.end] : [0,Math.floor(history.end/2),history.end])
       for (const t of ticks) items.push(annotation(clock(t),x(t),height-bottom+17,t===0?"start":t===history.end?"end":"middle"))
-      items.push(annotation("Match time",(left+width-right)/2,height-2,"middle"))
+      if (!compact) items.push(annotation("Match time",(left+width-right)/2,height-2,"middle"))
       const groups=history.groups.map(group=>({...group,chosen:group.indices.some(i=>history.sides[i].id===chosen)}))
       groups.sort((a,b)=>Number(a.chosen)-Number(b.chosen))
       const traces=svgElement("g",{})
@@ -289,11 +371,22 @@
         clip.append(mask);defs.append(clip);items.push(defs)
         traces.setAttribute("clip-path","url(#debrief-chart-reveal)")
         const cursor=svgElement("line",{x1:left,x2:left,y1:top,y2:height-bottom,stroke:"#edd99b","stroke-opacity":.65,"stroke-width":1})
-        plot={mask,cursor,left,span:width-left-right}
+        const marker=svgElement("path",{display:"none",stroke:"#fff2c5","stroke-width":1.6,fill:"#99622c","aria-hidden":"true"})
+        plot={mask,cursor,marker,left,span:width-left-right,y}
       }
       for (const group of groups) {
         const i=group.indices[0]
-        const points=history.points.map(p=>x(p.seconds).toFixed(1)+","+y(p.scores[i]).toFixed(1)).join(" ")
+        const vertices=[]
+        for (const [j,p] of history.points.entries()) {
+          const xx=x(p.seconds).toFixed(1)
+          // Hold the last observed value up to a recorded change. A diagonal segment
+          // would draw a lead crossing before its recorded tick and before the rows swap.
+          if (stepped && j && history.points[j-1].scores[i]!==p.scores[i]) {
+            vertices.push(xx+","+y(history.points[j-1].scores[i]).toFixed(1))
+          }
+          vertices.push(xx+","+y(p.scores[i]).toFixed(1))
+        }
+        const points=vertices.join(" ")
         traces.append(svgElement("polyline",{points,fill:"none",stroke:group.color,"stroke-width":group.chosen?3.6:2.3,
           "stroke-dasharray":group.dash || "none","stroke-linejoin":"round","stroke-linecap":"round"}))
         if (!replay) {
@@ -302,7 +395,7 @@
         }
       }
       items.push(traces)
-      if (plot) items.push(plot.cursor)
+      if (plot) items.push(plot.cursor,plot.marker)
       chart.replaceChildren(...items)
       if (replay) reveal(replay.time)
     }
@@ -328,6 +421,12 @@
       plot.mask.setAttribute("width",String(2+distance))
       plot.cursor.setAttribute("x1",String(plot.left+distance))
       plot.cursor.setAttribute("x2",String(plot.left+distance))
+      const focus=replay?.focus
+      if (focus && known(focus.score)) {
+        plot.marker.setAttribute("d",focus.type==="lead" ? "M0 -6 5 3 0 1 -5 3Z" : "M0 -5 5 0 0 5 -5 0Z")
+        plot.marker.setAttribute("transform","translate("+(plot.left+plot.span*focus.seconds/current.history.end)+" "+plot.y(focus.score)+")")
+        plot.marker.removeAttribute("display")
+      } else plot.marker.setAttribute("display","none")
     }
 
     function cancelRanking(run) {
@@ -363,23 +462,50 @@
       const call=names.length===1 ? names[0]+" leads with "+best+" charge." :
         names.length===2 ? names.join(" and ")+" are tied on "+best+" charge." :
         front.length===sides.length ? "The field is level on "+best+" charge." : names.length+" commanders share the lead on "+best+" charge."
-      get("debrief-replay-call").textContent=call
+      run.standingCall=call
       run.order=order
       run.index=index
+    }
+
+    function showTurns(run,time,hold,elapsed) {
+      const {events}=current.history
+      let latest=null
+      while (run.eventIndex+1<events.length && events[run.eventIndex+1].seconds<=time) {
+        const event=events[++run.eventIndex]
+        if ((event.type==="lead" || event.surge) &&
+          (!latest || latest.seconds<event.seconds || !latest.capture)) latest=event
+        // Ownership can change again while a previously highlighted capture is on screen.
+        if (run.focus?.nodeId && event.type==="capture" && event.nodeId===run.focus.nodeId &&
+          event.id!==run.focus.id) run.focus=null
+      }
+      const event=hold || latest
+      if (event && event.id!==run.focus?.id) {
+        run.focus=event
+        run.focusUntil=elapsed+(hold ? 1370 : 520)
+        if (!run.quiet && !document.hidden && (hold || elapsed-run.lastSound>=500)) {
+          sound?.play(event.type==="lead" ? "lead" : event.surge ? "surge" : "capture")
+          run.lastSound=elapsed
+        }
+      } else if (!hold && elapsed>run.focusUntil) run.focus=null
+      const caption=run.focus?.caption || run.standingCall
+      if (run.call.textContent!==caption) run.call.textContent=caption
+      run.quiet=false
     }
 
     function tickReplay(run,now) {
       if (run!==replay) return
       frame=0
-      const elapsed=Math.min(replayMs,Math.max(0,now-run.started))
-      if (elapsed>=replayMs) {showResults(true);return}
-      const h=current.history,time=elapsed/replayMs*h.end
+      const elapsed=Math.min(run.plan.duration,Math.max(0,now-run.started))
+      if (elapsed>=run.plan.duration) {showResults(!run.quiet);return}
+      const h=current.history,{time,hold}=replayPosition(run.plan,elapsed,h.end,replayMs)
       let index=Math.max(0,run.index)
       while (index+1<h.points.length && h.points[index+1].seconds<=time) index++
       if (index!==run.index) showSample(index,!run.discrete && run.index>=0)
       run.time=run.discrete ? h.points[index].seconds : time
+      showTurns(run,run.time,hold,elapsed)
+      replayMap?.update(run.time,run.focus?.mapFocus || null)
       reveal(run.time)
-      const gameTime=clock(Math.floor(run.time)),remaining=Math.ceil((replayMs-elapsed)/1000)+"s"
+      const gameTime=clock(hold ? hold.seconds : Math.floor(run.time)),remaining=Math.ceil((run.plan.duration-elapsed)/1000)+"s"
       if (run.clock.textContent!==gameTime) run.clock.textContent=gameTime
       if (run.remaining.textContent!==remaining) run.remaining.textContent=remaining
       run.progress.value=run.time/h.end
@@ -390,6 +516,8 @@
       cancelAnimationFrame(frame)
       frame=0
       if (replay) cancelRanking(replay)
+      if (projector) sound?.stop()
+      replayMap?.clear()
       replay=null
       plot=null
     }
@@ -405,6 +533,7 @@
       renderStats()
       renderHistory()
       markSelection()
+      if (natural && !document.hidden) sound?.play("finish")
       if (restoreButton && !again.hidden) again.focus({preventScroll:true})
     }
 
@@ -412,8 +541,10 @@
       if (!canReplay()) return
       stopReplay()
       const history=current.history,now=performance.now()
-      const run={started:now-elapsed,pausedAt:document.hidden ? now : null,time:elapsed/replayMs*history.end,
+      const plan=replayPlan(history,replayMs)
+      const run={started:now-elapsed,pausedAt:document.hidden ? now : null,time:0,plan,
         discrete:motion.matches,index:-1,order:history.sides.map((s,i)=>i),animations:[],
+        eventIndex:-1,focus:null,focusUntil:0,quiet:elapsed>0,lastSound:-Infinity,standingCall:"",call:get("debrief-replay-call"),
         clock:get("debrief-replay-clock"),remaining:get("debrief-replay-remaining"),progress:get("debrief-replay-progress")}
       replay=run
       delete root.dataset.replayReveal
@@ -427,6 +558,7 @@
       get("debrief-standings").replaceChildren(...run.rows)
       renderHistory()
       run.legend=[...get("debrief-legend").querySelectorAll("small")]
+      replayMap?.start(current.match)
       tickReplay(run,now)
       if (manual && replay) skip.focus({preventScroll:true})
     }
@@ -448,6 +580,7 @@
     skip.addEventListener("click",()=>{if (replay) showResults()})
     motion.addEventListener?.("change",()=>{if (motion.matches && replay) showResults()})
     document.addEventListener("visibilitychange",()=>{
+      if (projector && document.hidden) sound?.stop()
       if (!replay) return
       const now=performance.now()
       if (document.hidden && replay.pausedAt===null) {
@@ -457,6 +590,7 @@
       } else if (!document.hidden && replay.pausedAt!==null) {
         replay.started+=now-replay.pausedAt
         replay.pausedAt=null
+        replay.quiet=true
         tickReplay(replay,now)
       }
     })
@@ -496,7 +630,7 @@
         history:race(match,ranked),stats:Array.isArray(match.report?.stats) ? match.report.stats : []}
       if (canReplay() && replay) {
         // A corrected end snapshot can replace the samples without resetting the playback clock.
-        startReplay(false,Math.min(replayMs,(replay.pausedAt ?? performance.now())-replay.started))
+        startReplay(false,Math.min(replay.plan.duration,(replay.pausedAt ?? performance.now())-replay.started))
       } else if (canReplay() && firstViewing() && !motion.matches) startReplay(false)
       else showResults()
     }
