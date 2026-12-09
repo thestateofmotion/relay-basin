@@ -57,13 +57,14 @@
     ctx.save();
     ctx.translate(Math.round(x), Math.round(y));
     ctx.scale(size, size);
-    polygon(ctx, 'rgba(12,34,36,.37)', [-3,0, 2,1, 9,-2, 4,-4]);
+    polygon(ctx, 'rgba(12,34,36,.42)', [-4,0, 2,2, 12,0, 7,-4]);
     ctx.fillStyle = '#625e43';
     ctx.fillRect(-1, -4, 2, 5);
-    polygon(ctx, '#2b5347', [-5,-3, -1,-12, 1,-15, 5,-4, 2,-3]);
-    polygon(ctx, '#456f56', [-5,-3, 0,-13, 0,-4]);
-    polygon(ctx, '#668463', [-4,-7, 0,-16, 1,-8]);
-    polygon(ctx, '#315c4d', [0,-15, 4,-7, 0,-8]);
+    polygon(ctx, '#234c3e', [-6,-2, -4,-6, -5,-6, -2,-11, 0,-19, 4,-10, 3,-9, 6,-3, 1,-1]);
+    polygon(ctx, '#4b7950', [-6,-3, -1,-11, 1,-10, 0,-3]);
+    polygon(ctx, '#689361', [-5,-7, -2,-10, 0,-17, 1,-8, -1,-9]);
+    polygon(ctx, '#375e42', [0,-17, 4,-9, 1,-10, 3,-6, 0,-7]);
+    line(ctx,'#8fa770',.65,[-1,-14,0,-18]);
     ctx.restore();
   }
 
@@ -86,7 +87,94 @@
     [313,260,39,21], [540,395,35,23], [407,540,48,25], [590,280,33,19],
   ];
 
-  function makeTerrain(nodes,world) {
+  function terrainPoint(x,y,world,portrait) {
+    return portrait ? {x:world.height-y,y:x} : {x,y};
+  }
+
+  function pier(ctx,edge,ux,uy,length) {
+    const nx=-uy,ny=ux;
+    const vertex=(d,side,drop=0)=>[edge.x+ux*d+nx*side,edge.y+uy*d+ny*side+drop];
+    polygon(ctx,'rgba(15,45,46,.55)',[...vertex(-3,-5,4),...vertex(length,-5,4),...vertex(length,6,5),...vertex(-3,6,5)]);
+    polygon(ctx,'#53605a',[...vertex(-4,-5),...vertex(length,-5),...vertex(length,5),...vertex(-4,5)]);
+    polygon(ctx,'#baad80',[...vertex(-4,-4),...vertex(length,-4),...vertex(length,4),...vertex(-4,4)]);
+    for(let d=1;d<length;d+=3.5) line(ctx,'#79806b',.9,[...vertex(d,-4),...vertex(d,4)]);
+    for(let d=2;d<=length;d+=9) {
+      for(const side of [-5,5]) {
+        const [x,y]=vertex(d,side);
+        line(ctx,'#46554e',2.5,[x,y-2,x,y+3.5]);
+        ellipse(ctx,'#d6c295',x,y-2,1.4,.9);
+      }
+    }
+  }
+
+  function groundedFreighter(ctx,x,y) {
+    // A split, rusted hull in the central tidal basin is visible from either shoreline.
+    ctx.save();ctx.translate(x,y);
+    ellipse(ctx,'rgba(12,43,49,.47)',4,4,28,7);
+    polygon(ctx,'#6e5749',[-28,0,-18,-6,8,-6,13,-3,7,-1,13,2,5,6,-18,6]);
+    polygon(ctx,'#ac8361',[-26,-1,-17,-6,7,-6,10,-4,4,-1,8,1,-19,3]);
+    polygon(ctx,'#514f48',[-21,-1,-15,-4,3,-4,0,-1,-13,1]);
+    polygon(ctx,'#a8a487',[-19,0,-17,-7,-12,-9,-8,-5,-8,0,-13,2]);
+    polygon(ctx,'#d3c3a0',[-17,-7,-12,-9,-8,-6,-13,-4]);
+    line(ctx,'#6a5e4d',1.8,[-6,-2,-9,-17,-5,-14]);
+    line(ctx,'#bfb89b',.75,[-8,-14,1,-3]);
+    polygon(ctx,'#8b6954',[16,-5,29,-3,34,0,25,4,15,3,19,0]);
+    polygon(ctx,'#c19a72',[17,-5,28,-4,32,-1,24,1,18,0]);
+    line(ctx,'rgba(189,220,197,.7)',1.5,[-28,3,-18,7,-7,7]);
+    line(ctx,'rgba(189,220,197,.65)',1,[19,5,25,5,33,1]);
+    ctx.restore();
+  }
+
+  function decoratePorts(ctx,nodes,world,portrait,field,grid) {
+    function altitude(x,y) {
+      const col=Math.floor((x-grid.left)/grid.cell),row=Math.floor((y-grid.top)/grid.cell);
+      return field[clamp(row,0,grid.rows-1)*grid.cols+clamp(col,0,grid.cols-1)];
+    }
+    for(const node of nodes) {
+      const wx=node.x*world.width,wy=node.y*world.height;
+      const inward=Math.atan2(world.height*.46-wy,world.width*.5-wx);
+      let heading=inward,length=Infinity;
+      for(const turn of [0,-.58,.58,-1.08,1.08]) {
+        const angle=inward+turn,dx=Math.cos(angle),dy=Math.sin(angle);
+        for(let d=28;d<=116;d+=4) {
+          if(altitude(wx+dx*d,wy+dy*d)>-.026) continue;
+          if(d<length) {length=d;heading=angle;}
+          break;
+        }
+      }
+      if(!Number.isFinite(length)) continue;
+      const start=terrainPoint(wx,wy,world,portrait);
+      const shore=terrainPoint(wx+Math.cos(heading)*length,wy+Math.sin(heading)*length,world,portrait);
+      const dx=(shore.x-start.x)/length,dy=(shore.y-start.y)/length,nx=-dy,ny=dx;
+      const works={x:start.x+dx*length*.66+nx*4,y:start.y+dy*length*.66+ny*4};
+      const road=[start.x,start.y,works.x,works.y,shore.x,shore.y];
+      ctx.save();ctx.lineCap='round';ctx.lineJoin='round';
+      line(ctx,'rgba(63,70,51,.72)',5.8,road);
+      line(ctx,'#bbae7c',3.5,road);
+      if(node.kind==='base' || node.id==='tide' || node.id==='ember') {
+        pier(ctx,shore,dx,dy,node.kind==='base' ? 24 : 17);
+        const x=works.x+nx*7,y=works.y+ny*7;
+        workshop(ctx,x,y,7,5,3,'#c5a375');
+        workshop(ctx,x+5,y+3,5,4,3,'#a49165');
+        if(node.kind==='base') {
+          line(ctx,'#5c6558',2.6,[x-2,y-1,x-2,y-14,x+7,y-17]);
+          line(ctx,'#e2b16d',1.2,[x-3,y-1,x-3,y-15,x+8,y-18,x-1,y-10]);
+          line(ctx,'#7a806f',.8,[x+7,y-17,x+7,y-10]);
+        }
+      } else if(node.id==='quarry') {
+        for(let i=0;i<4;i++) stone(ctx,works.x+nx*(5+i*2.9),works.y+ny*(5+i*2.9),.6+i*.12);
+      } else {
+        for(const side of [-1,1]) {
+          const x=works.x+nx*side*6,y=works.y+ny*side*6;
+          line(ctx,'#52624e',2,[x,y+1,x,y-4]);
+          ellipse(ctx,'#d8ca8c',x,y-4,1.4,.85);
+        }
+      }
+      ctx.restore();
+    }
+  }
+
+  function makeTerrain(nodes,world,portrait) {
     const cell = world.width >= 1000 ? 3 : 2;
     const left=-320, top=-140;
     const cols=Math.ceil((world.width-2*left)/cell),rows=Math.ceil((world.height-2*top)/cell);
@@ -98,15 +186,38 @@
         [.57,.62,42,23],[.77,.80,76,45],[.46,.31,44,26],[.10,.67,37,20]]) {
         coast.push([x*world.width,y*world.height,rx,ry]);
       }
+      // A breached reef around the namesake basin, with a navigable channel on its east side.
+      for(let i=0;i<8;i++) {
+        const angle=(78+i*30)*Math.PI/180;
+        coast.push([world.width*.50+Math.cos(angle)*81,world.height*.475+Math.sin(angle)*49,
+          31+(i%3)*4,21+(i%2)*5]);
+      }
     }
     const centers=nodes.map(n=>({x:n.x*world.width,y:n.y*world.height}));
     const mounds = coast.concat(nodes.map(n => [
       n.x * world.width, n.y * world.height,
       n.kind === 'base' ? 78 : 64, n.kind === 'base' ? 58 : 45,
     ]));
+    for (const [index,n] of nodes.entries()) {
+      const a=index*2.4+.63, headland=n.kind==='base' ? 51 : 42;
+      mounds.push([n.x*world.width+headland*Math.cos(a),n.y*world.height+headland*.70*Math.sin(a),43,28]);
+      mounds.push([n.x*world.width-headland*.95*Math.cos(a+.65),n.y*world.height-headland*.63*Math.sin(a+.65),33,23]);
+    }
+    // Index nearby headlands once. Most open-water samples have no land to evaluate.
+    const bucketSize=96, bucketCols=Math.ceil(width/bucketSize), bucketRows=Math.ceil(height/bucketSize);
+    const buckets=Array.from({length:bucketCols*bucketRows},()=>[]);
+    for (const [mx,my,rx,ry] of mounds) {
+      const item={x:mx,y:my,ix:1/rx,iy:1/ry};
+      const minX=clamp(Math.floor((mx-rx-24-left)/bucketSize),0,bucketCols-1);
+      const maxX=clamp(Math.floor((mx+rx+24-left)/bucketSize),0,bucketCols-1);
+      const minY=clamp(Math.floor((my-ry-23-top)/bucketSize),0,bucketRows-1);
+      const maxY=clamp(Math.floor((my+ry+23-top)/bucketSize),0,bucketRows-1);
+      for(let by=minY;by<=maxY;by++) for(let bx=minX;bx<=maxX;bx++) buckets[by*bucketCols+bx].push(item);
+    }
+    const outputLeft=portrait ? world.height-top-height : left, outputTop=portrait ? left : top;
     const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
+    canvas.width = portrait ? height : width;
+    canvas.height = portrait ? width : height;
     const ctx = canvas.getContext('2d');
     const raster = document.createElement('canvas');
     raster.width = cols;
@@ -115,13 +226,14 @@
     const pixels = pixelCtx.createImageData(cols, rows);
     for (let row = 0; row < rows; row++) {
       const y = top + row * cell;
+      const bucketRow=Math.floor(row*cell/bucketSize)*bucketCols;
       for (let col = 0; col < cols; col++) {
         const x = left + col * cell, idx = row * cols + col;
-        const warpX = 41 * (noise(x / 56, y / 48) - 0.5);
-        const warpY = 34 * (noise(x / 57 + 77, y / 37) - 0.5);
+        const warpX = 46 * (noise(x / 56, y / 48) - 0.5);
+        const warpY = 40 * (noise(x / 57 + 77, y / 37) - 0.5);
         let shelf = 0;
-        for (const m of mounds) {
-          const dx = (x + warpX - m[0]) / m[2], dy = (y + warpY - m[1]) / m[3];
+        for (const m of buckets[bucketRow+Math.floor(col*cell/bucketSize)]) {
+          const dx = (x + warpX - m.x)*m.ix, dy = (y + warpY - m.y)*m.iy;
           const d = 1 - (dx * dx + dy * dy);
           if (d > shelf) shelf = d;
         }
@@ -132,22 +244,23 @@
           .075 * (noise(x / 6, y / 7) - .5));
       }
     }
-    const deep = [16, 42, 52], sea = [35, 76, 80], shallow = [68, 110, 104];
-    const foam = [145, 164, 139], beach = [153, 149, 111], meadow = [107, 128, 88];
-    const upland = [117, 128, 93], summit = [146, 145, 114];
+    const deep=[13,42,57],sea=[23,78,88],shallow=[73,143,137];
+    const foam=[190,210,173],beach=[185,168,109],meadow=[121,148,93];
+    const upland=[113,137,85],summit=[155,156,113];
+    const cliffDark=[64,68,66],cliffSun=[151,133,101],fern=[89,128,81],drySward=[155,148,89];
     for (let row = 0; row < rows; row++) {
       for (let col = 0; col < cols; col++) {
         const idx = row * cols + col, h = field[idx];
-        const west = col ? field[idx - 1] : h;
-        const north = row ? field[idx - cols] : h;
+        const west=portrait ? (row+1<rows ? field[idx+cols] : h) : (col ? field[idx-1] : h);
+        const north=portrait ? (col ? field[idx-1] : h) : (row ? field[idx-cols] : h);
         const jitter = noiseValues[((row & 255) << 8) + (col & 255)] / 255;
         let low, high, blend, shade;
         if (h < -.045) {
           low = h < -.20 ? deep : sea;
           high = h < -.20 ? sea : shallow;
           blend = h < -.20 ? (h + .52) / .32 : (h + .20) / .155;
-          const depthLine = Math.floor(h * 24) !== Math.floor(north * 24);
-          shade = (jitter - .5) * 3 + (depthLine && h > -.29 ? 5 : 0);
+          const depthLine = Math.floor(h * 18) !== Math.floor(north * 18);
+          shade = (jitter - .5)*3 + (depthLine && h>-.29 ? 6 : 0);
         } else if (h < .065) {
           low = h < -.02 ? shallow : (h < .014 ? foam : beach);
           high = h < -.02 ? foam : (h < .014 ? beach : meadow);
@@ -156,10 +269,28 @@
         } else {
           low = h < .40 ? meadow : upland;
           high = h < .40 ? upland : summit;
+          const sward=noise(col*.049+31,row*.057+19);
+          if(h<.44 && sward<.34) low=fern;
+          if(h<.44 && sward>.71) low=drySward;
           blend = h < .40 ? (h - .065) / .335 : (h - .40) / .32;
-          const slope = (h - west) * 180 + (h - north) * 260;
-          const contour = Math.floor(h * 12) !== Math.floor(north * 12) ? -7 : 0;
-          shade = clamp(slope, -29, 31) + (jitter - .5) * 12 + contour;
+          const slope=(h-west)*235+(h-north)*320;
+          const contour=Math.floor(h*9)!==Math.floor(north*9) ? -8 : 0;
+          shade=clamp(slope,-39,38)+(jitter-.5)*10+contour;
+        }
+        // On the near shore, extrude a stepped basalt face down to a thin line of surf.
+        if(h<.034 && h>-.39 && (portrait ? col : row)>=5) {
+          const up=portrait ? 1 : cols;
+          let ledges=0;
+          for(let k=1;k<=5;k++) {
+            if(field[idx-k*up]>.085) { ledges=k; break; }
+          }
+          if(ledges && ledges<5) {
+            low=cliffDark;high=cliffSun;
+            blend=clamp(.54+(h-west)*4+(3-ledges)*.10,0,1);
+            shade=(jitter-.5)*17+(ledges===1 ? 11 : ledges===3 ? -8 : -2);
+          } else if(ledges===5) {
+            low=shallow;high=foam;blend=.56+jitter*.31;shade=0;
+          }
         }
         blend = clamp(blend, 0, 1);
         const pi = idx * 4;
@@ -169,8 +300,11 @@
     }
     pixelCtx.putImageData(pixels, 0, 0);
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(raster, 0, 0, width, height);
-    ctx.translate(-left, -top);
+    ctx.translate(-outputLeft,-outputTop);
+    ctx.save();
+    if(portrait) {ctx.translate(world.height,0);ctx.rotate(Math.PI/2);}
+    ctx.drawImage(raster,left,top,width,height);
+    ctx.restore();
     // A stable field of scattered spruces, rock spurs and water ripples.
     seed = 390861;
     const scenery = [];
@@ -178,24 +312,34 @@
       const x = left + nextRandom() * width, y = top + nextRandom() * height;
       const idx = Math.floor((y - top) / cell) * cols + Math.floor((x - left) / cell);
       const h = field[idx], p = nextRandom();
+      const site=terrainPoint(x,y,world,portrait);
       if (h < -.10 && p < .16) {
-        const sw = 2 + p * 52;
-        line(ctx, 'rgba(151,192,173,.14)', .8, [x-sw,y, x-2,y-1, x+sw,y-1]);
+        const sw=3+p*56;
+        line(ctx,'rgba(148,212,197,.20)',.9,[site.x-sw,site.y,site.x-2,site.y-1,site.x+sw,site.y-1]);
       }
-      if (h < .09 || centers.some(n => Math.abs(n.x-x) < 32 && Math.abs(n.y-y) < 21)) continue;
+      if (h < .09 || centers.some(n => Math.abs(n.x-x) < (portrait?24:36) && Math.abs(n.y-y) < (portrait?36:24))) continue;
       const grove = noise(x / 43 + 93, y / 39);
-      if (grove > .50 && p < .78) scenery.push({ x, y, s: .46 + p * .72, tree: true });
-      else if (grove < .39 && p < .35) scenery.push({ x, y, s: .47 + p * 1.45, tree: false });
+      if (grove > .48 && p < .83) scenery.push({ ...site,s:.58+p*.87,tree:true });
+      else if (grove < .40 && p < .45) scenery.push({ ...site,s:.60+p*1.6,tree:false });
     }
+    decoratePorts(ctx,nodes,world,portrait,field,{left,top,cols,rows,cell});
     scenery.sort((a,b) => a.y - b.y);
     for (const item of scenery) (item.tree ? tree : stone)(ctx, item.x, item.y, item.s);
-    for (let x = -280; x < left + width; x += 48) {
-      for (let y = -120; y < top + height; y += 48) {
-        line(ctx, 'rgba(209,214,180,.20)', .8, [x-2.7,y, x+2.7,y]);
-        line(ctx, 'rgba(209,214,180,.20)', .8, [x,y-2.7, x,y+2.7]);
-      }
+    if(world.width>=1000) {
+      const wreck=terrainPoint(world.width*.50+31,world.height*.475+4,world,portrait);
+      groundedFreighter(ctx,wreck.x,wreck.y);
     }
-    return { canvas,left,top };
+    // Dissolve the farthest, off-board coast into the sea texture on ultrawide projections.
+    ctx.setTransform(1,0,0,1,0,0);
+    ctx.globalCompositeOperation='destination-out';
+    for(const [x0,y0,x1,y1] of [[0,0,44,0],[canvas.width,0,canvas.width-44,0],
+      [0,0,0,44],[0,canvas.height,0,canvas.height-44]]) {
+      const edge=ctx.createLinearGradient(x0,y0,x1,y1);
+      edge.addColorStop(0,'#000');edge.addColorStop(1,'rgba(0,0,0,0)');
+      ctx.fillStyle=edge;
+      ctx.fillRect(Math.min(x0,x1),Math.min(y0,y1),x0===x1?canvas.width:44,y0===y1?canvas.height:44);
+    }
+    return {canvas,left:outputLeft,top:outputTop};
   }
 
   // Isometric workshops have lit roof ridges, shadow walls, vents and faction panels.
@@ -228,6 +372,12 @@
     polygon(ctx, '#425349', [-32,1, -5,-14, 27,-1, 27,3, -1,17, -32,5]);
     polygon(ctx, '#9d9e7f', [-32,1, -5,-13, 27,0, -1,14]);
     polygon(ctx, '#78846d', [-29,1, -5,-11, 24,0, -1,12]);
+    // Utility tanks, loading bay and the glazed watchroom form one coastal command station.
+    for(const x of [-15,-9]) {
+      polygon(ctx,'#69766b',[x-3,-7,x-3,-16,x+3,-16,x+3,-7,x,-5]);
+      ellipse(ctx,'#bdc3a1',x,-16,3,1.65);
+      line(ctx,'#91a38a',.9,[x-2,-14,x-2,-8]);
+    }
     workshop(ctx, -10, 0, 14, 9, 8, color);
     workshop(ctx, 8, 4, 15, 11, 11, color);
     workshop(ctx, -7, 8, 8, 7, 5, '#c5a278');
@@ -239,6 +389,11 @@
     polygon(ctx, '#50867c', [-7,-26, 1,-30, 7,-27, -1,-23]);
     line(ctx, '#ded9b0', 1.2, [2,-28, 2,-36]);
     ellipse(ctx, '#ffc783', 2,-36, 1.5,1.5);
+    polygon(ctx,color,[10,-10,22,-16,22,-12.8,10,-7]);
+    for(const x of [10,14,18]) {
+      const y=1-(x-8)*.48;
+      line(ctx,'#b0d7c4',1.35,[x,y-5,x+2,y-6]);
+    }
     flag(ctx, -19, -2, color);
     line(ctx, color, 2, [-25,6, -15,10]);
   }
@@ -704,6 +859,8 @@
     let width = 0, height = 0, pixelRatio = 1, spriteScale = 1, transform = null;
     let hits = [], previousFleets = new Map(), previousMissiles = new Map(), targetsAt = 0, tweenMs = 150;
     const headings=new Map(), seenShots=new Set(), pulses=new Map(), nextRapidPort=new Map();
+    const structures=new Map();
+    let seaTile=null;
     let needsFrame = true, inViewport = true, turning = false;
     const motionPreference = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     let reduced = !!motionPreference?.matches;
@@ -782,7 +939,8 @@
         finishTap();
         lastTap=null;
         if (handlers.onGround && transform) handlers.onGround({
-          x:(x-transform.x)/transform.w,y:(y-transform.y)/transform.h,
+          x:transform.portrait ? (y-transform.y)/transform.h : (x-transform.x)/transform.w,
+          y:transform.portrait ? 1-(x-transform.x)/transform.w : (y-transform.y)/transform.h,
         });
         return;
       }
@@ -884,24 +1042,97 @@
       if (animated || (!reduced && turning)) frame = requestAnimationFrame(paint);
     }
 
+    function cameraFor(world,nodes) {
+      const hud=selection.battleHud && !selection.projector && !selection.preview;
+      if(!hud) {
+        const s=Math.min(width/world.width,height/world.height);
+        return {x:(width-world.width*s)/2,y:(height-world.height*s)/2,w:world.width*s,h:world.height*s,
+          sx:s,sy:s,portrait:false,bounds:{left:0,right:width,top:0,bottom:height}};
+      }
+      const viewport=canvas.closest('.map-window');
+      const vw=viewport?.clientWidth || width,vh=viewport?.clientHeight || height;
+      const zx=width/vw,zy=height/vh;
+      const portrait=vw<vh*.98,logicalW=portrait?world.height:world.width,logicalH=portrait?world.width:world.height;
+      const insets=selection.hudInsets || {};
+      const defaults={left:0,right:0,top:vh<500?49:portrait?104:64,bottom:vh<500?54:portrait?72:86};
+      const edge=(key,dimension)=>clamp(Number.isFinite(insets[key])?insets[key]:defaults[key],0,dimension*.40);
+      const left=edge('left',vw),right=vw-edge('right',vw),top=edge('top',vh),bottom=vh-edge('bottom',vh);
+      const padX=clamp((right-left)*.09,26,58),padTop=clamp((bottom-top)*.09,29,66),padBottom=clamp((bottom-top)*.065,22,46);
+      const xs=nodes.map(n=>portrait?1-n.y:n.x),ys=nodes.map(n=>portrait?n.x:n.y);
+      const minX=xs.length?Math.min(...xs):0,maxX=xs.length?Math.max(...xs):1;
+      const minY=ys.length?Math.min(...ys):0,maxY=ys.length?Math.max(...ys):1;
+      const fitX=Math.max(16,right-left-2*padX)/(logicalW*Math.max(.20,maxX-minX));
+      const fitY=Math.max(16,bottom-top-padTop-padBottom)/(logicalH*Math.max(.20,maxY-minY));
+      const fit=Math.min(fitX,fitY);
+      const sx=Math.min(fitX,fit*1.15)*zx,sy=Math.min(fitY,fit*1.15)*zy;
+      const w=logicalW*sx,h=logicalH*sy;
+      return {x:(left+right)*.5*zx-(minX+maxX)*.5*w,
+        y:(top+padTop+bottom-padBottom)*.5*zy-(minY+maxY)*.5*h,w,h,sx,sy,portrait,
+        bounds:{left:left*zx,right:right*zx,top:top*zy,bottom:bottom*zy}};
+    }
+
+    function openSea() {
+      if(seaTile) return seaTile;
+      const tile=document.createElement('canvas');
+      tile.width=tile.height=112;
+      const sea=tile.getContext('2d');
+      sea.fillStyle='#204950';sea.fillRect(0,0,112,112);
+      for(let i=0;i<48;i++) {
+        const x=noiseValues[912+i]*112/256,y=noiseValues[719+i]*112/256;
+        line(sea,i%4===0?'rgba(138,195,178,.16)':'rgba(16,54,66,.20)',1,[x-3,y+1,x,y,x+5,y]);
+      }
+      seaTile=ctx.createPattern(tile,'repeat');
+      return seaTile;
+    }
+
+    function structureSprite(node,color) {
+      const key=[node.kind==='base'?'base':relayKind(node),color,node.wall||0].join('|');
+      if(structures.has(key)) return structures.get(key);
+      // Only the independently turning turret and transient effects need vector work each frame.
+      const sprite=document.createElement('canvas');
+      sprite.width=160;sprite.height=144;
+      const art=sprite.getContext('2d');
+      art.setTransform(2,0,0,2,80,102);
+      if(node.kind==='base') headquarters(art,color);
+      else {
+        if(node.wall>0) fortifications(art,color,node.wall,false);
+        relayKinds[relayKind(node)](art,color);
+        if(node.wall>0) fortifications(art,color,node.wall,true);
+      }
+      if(structures.size>=96) structures.delete(structures.keys().next().value);
+      structures.set(key,sprite);
+      return sprite;
+    }
+
     function draw(now,showSurge) {
       const nodes = view.nodes || [], players = view.players || [];
       const world=view.mapSize?.width>0 && view.mapSize?.height>0 ? view.mapSize : originalMap;
-      const key = world.width+'x'+world.height+'|'+nodes.map(n => n.id + '/' + n.x + '/' + n.y + '/' + n.kind).join('|');
+      transform=cameraFor(world,nodes);
+      const key = world.width+'x'+world.height+'|'+transform.portrait+'|'+nodes.map(n => n.id + '/' + n.x + '/' + n.y + '/' + n.kind).join('|');
       if (!cachedTerrain || key !== cachedKey) {
         cachedKey = key;
-        cachedTerrain = makeTerrain(nodes,world);
+        cachedTerrain = makeTerrain(nodes,world,transform.portrait);
       }
       ctx.setTransform(pixelRatio,0,0,pixelRatio,0,0);
-      ctx.fillStyle = '#102a34';
+      ctx.fillStyle=openSea();
       ctx.fillRect(0,0,width,height);
-      const s = Math.min(width/world.width,height/world.height), ox=(width-world.width*s)/2,oy=(height-world.height*s)/2;
-      transform = { x:ox,y:oy,w:world.width*s,h:world.height*s };
+      const {x:ox,y:oy,sx,sy}=transform,s=Math.min(sx,sy);
       ctx.imageSmoothingEnabled = s < 1;
       const terrain=cachedTerrain.canvas;
-      ctx.drawImage(terrain, ox+cachedTerrain.left*s,oy+cachedTerrain.top*s,terrain.width*s,terrain.height*s);
+      ctx.drawImage(terrain,ox+cachedTerrain.left*sx,oy+cachedTerrain.top*sy,terrain.width*sx,terrain.height*sy);
+      if(transform.portrait) {
+        // The table stays north-up while a portrait controller looks across the same coast.
+        const x=transform.bounds.left+12,y=transform.bounds.bottom-12;
+        ctx.save();
+        ctx.font='600 10px system-ui,sans-serif';ctx.textBaseline='middle';
+        ctx.lineWidth=3;ctx.strokeStyle='rgba(16,39,43,.85)';ctx.strokeText('N',x,y);
+        ctx.fillStyle='#dbe0c6';ctx.fillText('N',x,y);
+        polygon(ctx,'#244346',[x+8,y-5,x+21,y,x+8,y+5]);
+        polygon(ctx,'#e1d8b0',[x+9,y-3,x+18,y,x+9,y+3,x+11,y]);
+        ctx.restore();
+      }
       const symbolBoost=world.width>=1000 ? 1.22 : 1;
-      spriteScale = clamp(s*symbolBoost*(selection.projector ? 1.12 : 1), .61, selection.projector ? 1.9 : 1.4);
+      spriteScale = clamp(s*symbolBoost*(selection.projector ? 1.12 : 1),selection.battleHud ? .80:.61,selection.projector ? 1.9 : 1.65);
       const ownerById = new Map(players.map((p, i) => [p.id, { color:p.color, slot:i, name:p.name }]));
       const markers = nodes.map(n => ({ node:n, ...screenPoint(n) }));
       const byId = new Map(markers.map(m => [m.node.id,m]));
@@ -942,12 +1173,9 @@
         if (m === from || m === to) {
           positionMarker(ctx,n.kind === 'base' ? 38 : 32,m === to,myColor);
         }
-        if (n.kind === 'base') headquarters(ctx,color);
-        else {
+        ctx.drawImage(structureSprite(n,color),-40,-51,80,72);
+        if (n.kind !== 'base') {
           const kind=relayKind(n);
-          if (n.wall > 0) fortifications(ctx,color,n.wall,false);
-          relayKinds[kind](ctx,color);
-          if (n.wall > 0) fortifications(ctx,color,n.wall,true);
           if (n.turret) {
             const pivot=mountPoint(m);
             const cue=flashByNode.get(n.id);
@@ -994,7 +1222,8 @@
     }
 
     function screenPoint(point) {
-      return {x:transform.x+point.x*transform.w,y:transform.y+point.y*transform.h};
+      const x=transform.portrait?1-point.y:point.x,y=transform.portrait?point.x:point.y;
+      return {x:transform.x+x*transform.w,y:transform.y+y*transform.h};
     }
 
     function mountPoint(m) {
@@ -1153,13 +1382,23 @@
       ctx.translate(pos.x,pos.y);
       ctx.rotate(pos.angle);
       ctx.scale(spriteScale,spriteScale);
-      const ships = f.units > 4 ? [[-8,5],[-8,-5],[0,0]] : [[0,0]];
+      const ships = f.units > 4 ? [[-12,8],[-12,-8],[0,0]] : [[0,0]];
       for (const [dx,dy] of ships) {
         ctx.save(); ctx.translate(dx,dy);
-        line(ctx,'rgba(197,215,190,.56)',1,[-13,-1, -3,0, -12,2]);
-        polygon(ctx,'#1b302f',[-5,-3, 3,-4, 9,0, 3,4, -5,3]);
-        polygon(ctx,color,[-4,-2, 3,-2, 7,0, 3,2, -4,2]);
-        ctx.fillStyle = '#e5ddbe'; ctx.fillRect(0,-1.2,3,2.4);
+        if(dx) ctx.scale(.78,.78);
+        line(ctx,'rgba(190,226,208,.61)',1.2,[-19,-7,-10,-4,-6,-3]);
+        line(ctx,'rgba(190,226,208,.61)',1.2,[-19,7,-10,4,-6,3]);
+        polygon(ctx,'#253733',[-8,-4,2,-5,12,-1,13,1,3,6,-8,5,-10,1]);
+        polygon(ctx,'#929d82',[-8,-4,3,-4,12,0,2,3,-8,3,-9,0]);
+        polygon(ctx,color,[-6,-3.6,3,-3.8,10,-.4,3,-1,-6,-.8]);
+        polygon(ctx,color,[-6,1.6,4,.8,9,.2,1,3.5,-6,3.5]);
+        polygon(ctx,'#364e50',[-1,-2,4,-1.8,7,0,3,1.6,-1,1.4]);
+        line(ctx,'#c1e0d3',.85,[1,-1.6,4,-1.2,5.5,-.3]);
+        for(const side of [-1,1]) {
+          const y=side*3.4;
+          ctx.fillStyle='#485d55';ctx.fillRect(-9,y-1.15,4,2.3);
+          ctx.fillStyle='#e8ce96';ctx.fillRect(-9.5,y-.8,1.5,1.6);
+        }
         ctx.restore();
       }
       ctx.restore();
@@ -1202,7 +1441,7 @@
 
     function labelNodes(markers,owners) {
       const compact = width < 530 && !selection.projector;
-      const font = selection.projector ? clamp(width/86,14,24) : compact ? 10 : clamp(width/76,11,15);
+      const font = selection.projector ? clamp(width/86,14,24) : compact ? (selection.battleHud?11:10) : clamp(width/76,11,15);
       ctx.font = '600 ' + font + 'px system-ui, sans-serif';
       ctx.textBaseline = 'middle';
       const ordered = markers.slice().sort((a,b) =>
@@ -1228,7 +1467,9 @@
         ];
         let best = null, score = Infinity;
         for (const [x,y] of candidates) {
-          const box = { x:clamp(x,2,Math.max(2,width-w-2)), y:clamp(y,2,Math.max(2,height-h-2)), w,h };
+          const bounds=transform.bounds;
+          const box = { x:clamp(x,bounds.left+2,Math.max(bounds.left+2,bounds.right-w-2)),
+            y:clamp(y,bounds.top+2,Math.max(bounds.top+2,bounds.bottom-h-2)),w,h };
           const penalty = labels.filter(a => intersects(a,box)).length * 3 + blocked.filter(a => intersects(a,box)).length;
           if (penalty < score) { best=box; score=penalty; }
           if (!score) break;
@@ -1315,6 +1556,7 @@
       canvas.removeEventListener('click',clickMap);
       canvas.removeEventListener('dblclick',doubleClickMap);
       cachedTerrain = null;
+      structures.clear();
       hits = [];
     }
     return { update, destroy };

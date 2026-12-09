@@ -26,6 +26,10 @@ On a Mac or Linux computer with Node.js installed, open a terminal in the extrac
 
 ## Your first move
 
+When the match starts, the battlefield fills your screen. Tap **Move**, **Train**, **Strike**, or **Upgrades** along the edge to open that command. Close its panel to see the whole field again. **Scores** shows the standings, and the field manual holds the rules.
+
+Use **Control detail** to choose how much the buttons show. **Icons** keeps the dock compact, **Labels** adds the command names, and **Help** explains what each command does. The browser remembers this setting across matches.
+
 Your base starts with 12 squads and 36 credits. The **From** card starts at headquarters. Tap a neutral relay with five defenders on the map, then choose **Send half** to commit six squads. If they reach it unopposed, one survives and the relay begins charging for you.
 
 The **From** and **To** cards remember your route through orders, upgrades and a refresh. You can also tap a map site to set the destination or double-tap one you own to set the source. The route shows squad travel time and the stretch where the destination's hostile turret can engage. **Zoom in** lets you swipe around the battlefield. **Fit map** restores the full view. **Ping on table** marks the selected location for everyone.

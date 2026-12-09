@@ -64,6 +64,14 @@
   const seenImpacts = new Set()
   let boardNeedsBaseline = true
   const atlas = window.BasinAtlas.mount(byId("atlas"), {onSelect: chooseNode})
+  const battle = window.BattleControls.mount({
+    storage,
+    onToolChange(tool) {
+      tab = tool === "upgrades" ? "upgrades" : "orders"
+      if (canOrder()) renderOrders()
+    },
+    onLayoutChange: updateAtlas
+  })
   document.body.classList.toggle("board", isBoard)
   document.body.classList.toggle("online-room",Boolean(roomId))
   document.body.classList.add("lobby")
@@ -302,7 +310,6 @@
       const priorTo = gesture && "previousTo" in gesture ? gesture.previousTo : selectedTo
       selectedFrom = id
       selectedTo = priorTo === id ? (oldFrom !== id ? oldFrom : null) : priorTo
-      tab = "orders"
       renderOrders()
       updateAtlas()
       notify("Source set to "+choice.name+".")
@@ -317,7 +324,10 @@
       return
     }
     selectedTo = choice.id
-    tab = "orders"
+    if (battle.tool === "upgrades" && choice.kind === "relay" && choice.owner === me()) {
+      fortifySite = choice.id
+      turretSite = choice.id
+    }
     renderOrders()
     updateAtlas()
     notify("Destination set to "+choice.name+".")
@@ -336,7 +346,8 @@
   function updateAtlas() {
     const view = state?.match || preview()
     document.body.classList.toggle("wide-basin",view.mapSize?.width === 1280)
-    atlas.update(view, {from:selectedFrom,to:selectedTo,me:me(),projector:isBoard,preview:!state?.match})
+    atlas.update(view, {from:selectedFrom,to:selectedTo,me:me(),projector:isBoard,preview:!state?.match,
+      battleHud:canOrder(),hudInsets:battle.insets})
   }
   function setMapZoom(zoomed) {
     mapZoomed = zoomed
@@ -351,6 +362,7 @@
       box.removeAttribute("aria-label")
     }
     byId("map-zoom").setAttribute("aria-pressed",String(zoomed))
+    byId("map-zoom").dataset.hudHelp = zoomed ? "See the whole basin." : "Inspect sites."
     write("map-zoom",zoomed ? "Fit map" : "Zoom in")
     show("pan-hint",zoomed)
     write("pan-hint",canOrder() ? "Swipe to explore. Tap for To. Double-tap your site for From." : "Swipe to explore the basin.")
@@ -406,6 +418,9 @@
     const joined = Boolean(me())
     const lobby = phase === "lobby"
     const ended = phase === "ended"
+    battle.setMatch(canOrder() ? state.match.matchId : null)
+    const canExpand = document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen
+    show("fullscreen",Boolean(canExpand && (isBoard || canOrder())))
     if (isBoard) {
       const intro = document.querySelector(".intro")
       const header = document.querySelector(".masthead")
@@ -810,8 +825,10 @@
     markup("target",'<option value="">Choose site</option>'+sites.filter(site => site.id!==selectedFrom && legalTarget(site)).map(option).join(""))
     byId("source").value = selectedFrom || ""
     byId("target").value = selectedTo || ""
-    renderEndpoint("source",node(selectedFrom))
-    renderEndpoint("target",node(selectedTo))
+    if (battle.tool === "move" || battle.tool === "strike") {
+      renderEndpoint("source",node(selectedFrom))
+      renderEndpoint("target",node(selectedTo))
+    }
     byId("tab-orders").setAttribute("aria-selected",String(tab==="orders"))
     byId("tab-upgrades").setAttribute("aria-selected",String(tab==="upgrades"))
     show("orders-pane",tab==="orders")
@@ -821,6 +838,8 @@
     write("send-all","Send all · "+available)
     const stats = state.private
     const scout = window.RelayTravel?.scout(state.match,selectedFrom,selectedTo,me())
+    write("hud-selection",scout ? node(selectedFrom).name+" → "+node(selectedTo).name+" · "+scout.seconds+"s" :
+      "From "+(node(selectedFrom)?.name || "headquarters"))
     show("route-scout",Boolean(scout))
     if (scout) {
       const target = node(selectedTo)
@@ -830,6 +849,17 @@
       byId("route-scout").classList.toggle("threat",Boolean(scout.approach))
     }
     const upgrades = affordableUpgrades(stats)
+    const launches = stats.missileCost ? Math.floor(stats.credits/stats.missileCost) : 0
+    const trainBatches = stats.trainCost ? Math.floor(stats.credits/stats.trainCost) : 0
+    write("hud-move-meta",available+" squads")
+    write("hud-train-meta",stats.trainCost+" cr / batch")
+    write("hud-strike-meta",launches+" funded")
+    write("hud-upgrades-meta",upgrades+" ready")
+    byId("hud-move").dataset.ready = String(available > 0 && Boolean(scout))
+    byId("hud-train").dataset.ready = String(trainBatches > 0)
+    byId("hud-upgrades").dataset.ready = String(upgrades > 0)
+    byId("hud-strike").dataset.ready = String(launches > 0)
+    byId("hud-strike").dataset.armed = String(launches > 0 && Boolean(scout) && missileTarget())
     write("upgrades-ready",upgrades ? upgrades+" available" : "None ready")
     byId("tab-upgrades").dataset.ready = String(upgrades > 0)
     write("orders-ready",available+" squads · "+stats.credits+" cr")
@@ -838,7 +868,6 @@
     showBatchActions("train",stats,true)
     show("strike-section",combatAvailable())
     if (combatAvailable()) {
-      const launches = Math.floor(stats.credits/stats.missileCost)
       const armed = Boolean(launches && missileTarget())
       byId("strike-section").classList.toggle("armed",armed)
       write("missile-action","Launch missile · "+stats.missileCost+" credits")
@@ -847,7 +876,7 @@
       write("missile-hint",!missileTarget() ? "Choose an enemy or neutral relay as To." :
         stats.credits < stats.missileCost ? "Requires "+stats.missileCost+" credits." : "Target locked · "+node(selectedTo).name+" from "+node(selectedFrom).name+".")
     }
-    renderUpgrades(stats)
+    if (tab === "upgrades") renderUpgrades(stats)
     syncButtons()
   }
   function half(available) { return available ? Math.max(1,Math.floor(available/2)) : 0 }
