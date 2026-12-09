@@ -1,6 +1,6 @@
 # Relay Basin
 
-A real-time strategy game for up to eight commanders and a shared projector. Five relays ring a 1280 × 760 archipelago. Each commander has a protected base. The shared map shows incoming squads, turret fire, relay ownership, charge and player pings. Each phone keeps its commander's spending and upgrades private.
+A real-time strategy game for up to eight commanders and a shared projector. Five relays ring a 1280 × 760 archipelago. Each commander has a protected base. On the shared map, players can watch mining rigs haul ore, squads approach relays, and turrets open fire. Each phone shows its commander's private balance and upcoming payout.
 
 ## Play online from a phone
 
@@ -49,9 +49,25 @@ The **From** and **To** cards remember your route through orders, upgrades and a
 | Range turret upgrade | 24 | Tracks incoming convoys over the final 70% of their route. Fires every 1.5 seconds. |
 | Rapid fire turret upgrade | 24 | Tracks incoming convoys over the final 45% of their route. Fires every 0.75 seconds. |
 
-**Economy** research increases your income. **Training** research adds two squads to each new batch. **Missile** research adds two damage per hit. Each branch has three levels. Only squads can capture a relay. Headquarters are always protected.
+**Training** research adds two squads to each new batch. **Missile** research adds two damage per hit. Both have three levels. Only squads can capture a relay. Headquarters are always protected.
 
-The **Upgrades** tab lights up when you can afford research or a defense on a relay you hold. In **Orders**, the **×2** and **×3** shortcuts show the quantity and total price for a single purchase. Training batches arrive together at headquarters. Select a neutral or rival relay to arm the missile launcher. Each missile in a salvo costs 24 credits.
+## Mining at headquarters
+
+Every commander starts with one industrial rig. Watch it drive out to the mine, load ore, and haul it home. The first delivery pays **12 credits at 30 seconds**. Headquarters also supplies **0.30 credits per second** between deliveries. Open **Upgrades** to see when the next load is due and how much it will pay.
+
+| Mining upgrade | First purchase | Second purchase |
+| --- | --- | --- |
+| Extra rig | 48 credits for a second rig | 80 credits for a third rig |
+| Cargo | 24 credits for 16 per load | 44 credits for 20 per load |
+| Drive | 18 credits for a 25-second trip | 36 credits for a 21-second trip |
+
+An extra rig starts its own trip immediately. Cargo and drive upgrades apply to every rig when it next leaves headquarters. A load already on the road keeps its payout and arrival time.
+
+Average credits per minute equal **18 from HQ + 60 × rigs × credits per load ÷ trip seconds**. The starter economy averages 42 credits per minute. A second stock rig brings that to 66 and earns back its 48-credit price on its fourth return, two minutes after purchase. With two rigs, the first cargo upgrade adds eight credits per pair of upgraded deliveries and earns back its 24-credit price in three pairs. Mining finances orders and defenses. Holding relays still wins the match.
+
+## Orders and relay defenses
+
+The **Upgrades** button lights up when you can afford mining equipment, combat research, or a defense on a relay you hold. In **Train** and **Strike**, the **×2** and **×3** shortcuts show the quantity and total price for a single purchase. Training batches arrive together at headquarters. Select a neutral or rival relay to arm the missile launcher. Each missile in a salvo costs 24 credits.
 
 To watch a turret in action, open **Upgrades**, select one of your relays under **Relay turret**, and build it. Incoming enemy squads give the turret a target. Watch the barrel turn, then follow the shot to the approaching convoy on the projected map. A turret and a wall can defend the same relay. Losing the relay destroys the turret.
 

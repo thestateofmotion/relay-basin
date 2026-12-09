@@ -14,7 +14,7 @@ const give = (m, who, input) => assert.equal(command(m, who, input), null);
 const send = (m, who, from, to, amount) => give(m, who, { type: 'send', from, to, amount });
 
 test('2v2 requires two players per team and old FFA snapshots preserve the original rules', () => {
-  assert.equal(RULES_VERSION, 6);
+  assert.ok(RULES_VERSION >= 6);
   assert.throws(() => createMatch(roster.slice(1), { mode: '2v2' }));
   assert.throws(() => createMatch([...roster.slice(0, 3), { id: 'd', teamId: 'amber' }], { mode: '2v2' }));
   const team = publicView(teams());
@@ -35,7 +35,7 @@ test('friendly arrivals reinforce a teammate and both commanders retain personal
   const relay = node(m, 'crown');
   relay.owner = 'b';
   give(m, 'b', { type: 'turret', node: 'crown' });
-  tick(m, 20);
+  tick(m, playerView(m, 'b').mining.nextDeliverySeconds);
   give(m, 'b', { type: 'fortify', node: 'crown' });
   for (const bad of [
     { type: 'send', from: 'crown', to: 'gale', amount: 1 },

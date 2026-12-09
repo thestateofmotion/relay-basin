@@ -445,6 +445,7 @@
     show("map-scale",!canOrder())
     show("combat-guide",combatAvailable())
     show("turret-guide",turretsAvailable())
+    show("mining-guide",state.phase === "lobby" ? state.rulesVersion >= 7 : Boolean(state.private?.mining || state.match?.miningConvoys?.length))
     show("surge-guide",state.rulesVersion >= 5 || Boolean(state.match && "surge" in state.match))
     show("map-zoom",!isBoard)
     if (!canOrder()) show("scores-card",!lobby)
@@ -703,12 +704,50 @@
     if (key === "target") show("no-target-art",!site)
     if (site) thumbnail(key+"-art",{kind:site.kind==="base" ? "base" : site.id,ownerColor:tint,wall:number(site.wall),turret:Boolean(site.turret),turretUpgrade:site.turretUpgrade})
   }
-  const techNames = {economy:"Economy",training:"Training",missiles:"Missile research"}
+  const techNames = {economy:"Economy",training:"Training",missiles:"Missile research",rigs:"Mining fleet",cargo:"Cargo capacity",drive:"Rig drive"}
+  const miningBranches = ["rigs","cargo","drive"]
+  const miningCostKey = {rigs:"rigCost",cargo:"cargoCost",drive:"driveCost"}
+  function upgradePrice(stats,branch) {
+    return miningCostKey[branch] ? stats.mining?.[miningCostKey[branch]] : stats[branch+"Cost"]
+  }
+  function renderMining(stats,tint) {
+    const fleet = stats.mining
+    show("mining-card",Boolean(fleet))
+    show("mining-shortcuts",Boolean(fleet))
+    if (!fleet) return
+    write("mining-rigs",String(fleet.rigs))
+    write("mining-cargo",String(fleet.cargo))
+    write("mining-cycle",fleet.cycleSeconds+"s")
+    write("mining-eta",Number.isFinite(fleet.nextDeliverySeconds) ? "in "+Math.ceil(fleet.nextDeliverySeconds)+"s" : "Awaiting dispatch")
+    write("mining-payout",Number.isFinite(fleet.nextDeliveryCredits) ? "+"+fleet.nextDeliveryCredits+" cr" : "")
+    thumbnail("mining-art",{kind:"mining",ownerColor:tint})
+    const upgrades = {
+      rigs:[fleet.rigs+" → "+(fleet.rigs+1)+" rigs",fleet.rigs+" rigs in fleet"],
+      cargo:[fleet.cargo+" → "+fleet.nextCargo+" cr per haul",fleet.cargo+" cr per haul"],
+      drive:[fleet.cycleSeconds+"s → "+fleet.nextCycleSeconds+"s per trip",fleet.cycleSeconds+"s per trip"]
+    }
+    for (const branch of miningBranches) {
+      const cost = upgradePrice(stats,branch)
+      const capped = cost == null
+      const button = byId("buy-"+branch)
+      const benefit = upgrades[branch][capped ? 1 : 0]
+      const price = capped ? "Max" : cost+" cr"
+      const shortfall = !capped ? Math.max(0,Math.ceil(cost-stats.credits)) : 0
+      button.dataset.state = capped ? "max" : shortfall ? "saving" : "ready"
+      button.setAttribute("aria-label",(branch === "rigs" ? "Buy rig" : techNames[branch])+". "+(capped ? "Fully upgraded. " : "Costs "+cost+" credits. ")+benefit+
+        (shortfall ? ". Need "+shortfall+" more credits." : ""))
+      write("price-"+branch,price)
+      write("effect-"+branch,benefit)
+    }
+  }
+
   function renderUpgrades(stats) {
     const combat = combatAvailable()
-    const branches = combat ? ["economy","training","missiles"] : ["economy","training"]
+    const branches = stats.mining ? ["training"] : ["economy","training"]
+    if (combat) branches.push("missiles")
     const commander = state.match.players.find(player => player.id === me())
     const tint = color(commander?.color)
+    renderMining(stats,tint)
     markup("upgrades",branches.map(key =>
       '<div class="upgrade"><canvas id="art-'+key+'" width="94" height="84" aria-hidden="true"></canvas><div><div class="split"><strong>'+techNames[key]+'</strong><small id="level-'+key+'"></small></div><p class="small" id="effect-'+key+'"></p></div>'+
       '<div class="upgrade-controls"><button class="secondary wide" id="buy-'+key+'" data-upgrade="'+key+'" aria-describedby="effect-'+key+'"></button></div></div>').join(""))
@@ -789,7 +828,8 @@
   }
   function affordableUpgrades(stats) {
     const canBuy = cost => Number.isFinite(cost) && cost <= stats.credits
-    let count = [stats.economyCost,stats.trainingCost,stats.missilesCost].filter(canBuy).length
+    const research = stats.mining ? miningBranches : ["economy"]
+    let count = [...research,"training","missiles"].filter(branch => canBuy(upgradePrice(stats,branch))).length
     for (const site of state.match.nodes) {
       if (site.kind !== "relay" || site.owner !== me()) continue
       if (!site.wall && canBuy(stats.wallCost)) count++
@@ -895,8 +935,8 @@
         Boolean(emplacement.turretUpgrade) || state.private.credits < state.private.turretUpgradeCost
       byId("turret-range").disabled = cannotResearch
       byId("turret-rapid").disabled = cannotResearch
-      for (const button of byId("upgrades").querySelectorAll("[data-upgrade]")) {
-        const cost = state.private[button.dataset.upgrade + "Cost"]
+      for (const button of byId("upgrades-pane").querySelectorAll("[data-upgrade]")) {
+        const cost = upgradePrice(state.private,button.dataset.upgrade)
         button.disabled = locked || cost == null || state.private.credits < cost
       }
     }
@@ -1008,9 +1048,16 @@
     if (!turretResearch[branch] || !canOrder() || !site?.turret || site.owner !== me() || site.turretUpgrade) return
     perform("/api/command",{type:"upgrade-turret",node:site.id,branch},() => notify(turretResearch[branch].name+" installed at "+site.name+"."))
   })
-  byId("upgrades").addEventListener("click",event => {
+  byId("combat-shortcut").addEventListener("click",() => {
+    const combat = byId("upgrades")
+    combat.focus({preventScroll:true})
+    combat.scrollIntoView({block:"start",inline:"nearest"})
+  })
+  byId("upgrades-pane").addEventListener("click",event => {
     const branch = event.target.closest("[data-upgrade]")?.dataset.upgrade
-    if (branch) perform("/api/command",{type:"upgrade",branch},() => notify(techNames[branch]+" upgraded."))
+    if (branch && canOrder() && upgradePrice(state.private,branch) != null) {
+      perform("/api/command",{type:"upgrade",branch},() => notify(branch === "rigs" ? "Mining rig purchased." : techNames[branch]+" upgraded."))
+    }
   })
   byId("fullscreen").addEventListener("click", async () => {
     try {

@@ -163,7 +163,7 @@ test('only the owner can buy one turret per relay and a wall can coexist', () =>
   order(match, 'North', turretOrder);
   assert.equal(typeof command(match, 'North', turretOrder), 'string');
   assert.equal(funds(), balance - 30);
-  tick(match, 20);
+  tick(match, playerView(match, 'North').mining.nextDeliverySeconds);
   order(match, 'North', fortify);
   assert.equal(crown(publicView(match)).turret, true);
   assert.equal(crown(publicView(match)).wall, 5);

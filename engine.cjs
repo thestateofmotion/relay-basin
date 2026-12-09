@@ -3,7 +3,7 @@
 const { randomInt, randomUUID } = require('node:crypto');
 const { travelSeconds, turretApproach } = require('./public/travel.js');
 
-const RULES_VERSION = 6;
+const RULES_VERSION = 7;
 const COLORS = ['#55d9ce', '#ff9568', '#ab9bff', '#f5d16a', '#7ac9ff', '#f497c8', '#aad676', '#e7d9bd'];
 const STEP = 0.25;
 const ROUND_SECONDS = 9 * 60;
@@ -14,6 +14,10 @@ const SURGE_START_TICK = 60 / STEP;
 const SURGE_END_TICK = 90 / STEP;
 const MAX_LEVEL = 3;
 const UPGRADE_COSTS = { economy: [28, 48, 72], training: [32, 52, 80], missiles: [30, 50, 75] };
+const MINING_COSTS = { rigs: [48, 80], cargo: [24, 44], drive: [18, 36] };
+const CARGO_CREDITS = [12, 16, 20];
+const CYCLE_SECONDS = [30, 25, 21];
+const BASE_SUPPLY_RATE = 0.30;
 const TRAIN_COST = 14;
 const MISSILE_COST = 24;
 const WALL_COST = 18;
@@ -26,8 +30,33 @@ const RAPID_COOLDOWN_TICKS = 0.75 / STEP;
 const MAP_SIZE = { width: 1280, height: 760 };
 const TEAMS = [{ id: 'amber', name: 'Amber' }, { id: 'teal', name: 'Teal' }];
 
-function incomeRate(player) {
-  return 0.70 + player.economy * 0.35;
+function supplyRate(player) {
+  return player.mining ? BASE_SUPPLY_RATE : 0.70 + player.economy * 0.35;
+}
+
+function beginTrip(mining, tickNumber) {
+  return { departure: tickNumber, duration: CYCLE_SECONDS[mining.drive] / STEP, reward: CARGO_CREDITS[mining.cargo] };
+}
+
+function starterMine() {
+  const mining = { cargo: 0, drive: 0, trips: [] };
+  mining.trips.push(beginTrip(mining, 0));
+  return mining;
+}
+
+function miningCost(mining, branch) {
+  const level = branch === 'rigs' ? mining.trips.length - 1 : mining[branch];
+  return MINING_COSTS[branch][level] ?? null;
+}
+
+function deliverOre(player, tickNumber) {
+  const mining = player.mining;
+  for (let index = 0; index < mining.trips.length; index++) {
+    const trip = mining.trips[index];
+    if (tickNumber !== trip.departure + trip.duration) continue;
+    player.credits += trip.reward;
+    mining.trips[index] = beginTrip(mining, tickNumber);
+  }
 }
 
 function trainSize(player) {
@@ -56,7 +85,7 @@ function createMatch(roster, { mode = 'ffa' } = {}) {
       id: entry.id, name: String(entry.name || 'Commander ' + (index + 1)),
       ...(mode === '2v2' ? { teamId: entry.teamId } : {}),
       bot: !!entry.bot, slot: index + 1, color: COLORS[index], home: 'base-' + (index + 1),
-      score: 0, chargeTicks: 0, credits: 36, economy: 0, training: 0, missiles: 0,
+      score: 0, chargeTicks: 0, credits: 36, economy: 0, training: 0, missiles: 0, mining: starterMine(),
       nextSupportTick: (28 + index * 3) / STEP, supportChoice: index % 3,
       nextTurretBranch: index % 3 === 1 ? 'range' : 'rapid',
       nextBotTick: (5 + index) / STEP, pingReadyTick: 0
@@ -137,7 +166,19 @@ function command(match, playerId, cmd) {
     }
     case 'upgrade': {
       const branch = cmd.branch;
+      if (typeof branch === 'string' && Object.hasOwn(MINING_COSTS, branch)) {
+        const mining = player.mining;
+        if (!mining) return 'Mining upgrades are unavailable in this match.';
+        const cost = miningCost(mining, branch);
+        if (cost === null) return 'This upgrade is already at its highest level.';
+        if (Math.floor(player.credits) < cost) return 'You need ' + cost + ' credits for this upgrade.';
+        player.credits -= cost;
+        if (branch === 'rigs') mining.trips.push(beginTrip(mining, match.tickNumber));
+        else mining[branch]++;
+        return null;
+      }
       if (typeof branch !== 'string' || !Object.hasOwn(UPGRADE_COSTS, branch)) return 'Choose an available research branch.';
+      if (player.mining && branch === 'economy') return 'Choose a mining upgrade for this match.';
       const level = player[branch];
       if (level >= MAX_LEVEL) return 'This upgrade is already at its highest level.';
       const cost = UPGRADE_COSTS[branch][level];
@@ -384,15 +425,27 @@ function botTurn(match, player) {
   const ownNodes = match.nodes.filter(n => n.owner === player.id);
   const home = ownNodes.find(n => n.kind === 'base');
   const relays = match.nodes.filter(n => n.kind === 'relay');
-  // Spend surplus on infrastructure. Alternate buying power and batch size.
-  const branch = player.economy <= player.training ? 'economy' : 'training';
-  const upgradeCost = UPGRADE_COSTS[branch][player[branch]];
+  let branch;
+  if (player.mining) {
+    // Diversify opening purchases, then add a second rig and larger training batches.
+    const first = player.slot % 2 ? 'cargo' : 'drive';
+    const second = first === 'cargo' ? 'drive' : 'cargo';
+    const plan = [first, 'rigs', 'training', second, 'training', 'cargo', 'rigs', 'drive', 'training'];
+    const investments = player.mining.trips.length - 1 + player.mining.cargo + player.mining.drive + player.training;
+    branch = match.tickNumber * STEP < ROUND_SECONDS - 120 ? plan[investments] : 'training';
+  } else {
+    branch = player.economy <= player.training ? 'economy' : 'training';
+  }
+  const upgradeCost = Object.hasOwn(MINING_COSTS, branch) ? miningCost(player.mining, branch) : UPGRADE_COSTS[branch]?.[player[branch]];
   const canInvest = home.units >= 7 || ownNodes.length >= 2;
-  if (!botSupport(match, player, ownNodes, relays)) {
+  // While establishing a second rig, save its purchase price before optional defenses.
+  // A bot without a foothold can still recruit and all squads can still move.
+  const savingForRig = branch === 'rigs' && player.mining.trips.length === 1 && canInvest;
+  if (savingForRig || !botSupport(match, player, ownNodes, relays)) {
     if (canInvest && upgradeCost && player.credits >= upgradeCost) {
       command(match, player.id, { type: 'upgrade', branch });
     }
-    if (home.units < 8 || !canInvest || !upgradeCost || player.credits >= upgradeCost + TRAIN_COST) {
+    if ((!savingForRig && home.units < 8) || !canInvest || !upgradeCost || player.credits >= upgradeCost + TRAIN_COST) {
       command(match, player.id, { type: 'train' });
     }
   }
@@ -437,7 +490,8 @@ function step(match) {
   match.tickNumber++;
   // Pay for the interval using the owners that held it for that interval.
   for (const player of match.players) {
-    player.credits = Math.round((player.credits + incomeRate(player) * STEP) * 10000) / 10000;
+    player.credits = Math.round((player.credits + supplyRate(player) * STEP) * 10000) / 10000;
+    if (player.mining) deliverOre(player, match.tickNumber);
     const held = match.nodes.filter(n => n.kind === 'relay' && n.owner === player.id).length;
     player.chargeTicks += held + (surgeOwner === player.id ? 1 : 0);
     if (player.chargeTicks >= chargePeriod) {
@@ -499,6 +553,9 @@ function publicView(match) {
     fleets: match.fleets.map(({ id, owner, from, to, units, arrival, duration }) => ({
       id, owner, from, to, units, progress: 1 - (arrival - match.tickNumber) / duration
     })),
+    miningConvoys: match.players.flatMap(p => (p.mining?.trips || []).map((trip, index) => ({
+      owner: p.id, index, progress: (match.tickNumber - trip.departure) / trip.duration, durationSeconds: trip.duration * STEP
+    }))),
     missiles: match.missiles.map(({ id, owner, from, to, arrival, duration }) => ({
       id, owner, from, to, progress: 1 - (arrival - match.tickNumber) / duration
     })),
@@ -513,10 +570,24 @@ function publicView(match) {
 function playerView(match, id) {
   const p = match.players.find(player => player.id === id);
   if (!p) return null;
+  let mining = null;
+  let income = supplyRate(p);
+  if (p.mining) {
+    const mine = p.mining;
+    const arrival = Math.min(...mine.trips.map(trip => trip.departure + trip.duration));
+    mining = {
+      rigs: mine.trips.length, cargo: CARGO_CREDITS[mine.cargo], cycleSeconds: CYCLE_SECONDS[mine.drive],
+      nextCargo: CARGO_CREDITS[mine.cargo + 1] ?? null, nextCycleSeconds: CYCLE_SECONDS[mine.drive + 1] ?? null,
+      rigCost: miningCost(mine, 'rigs'), cargoCost: miningCost(mine, 'cargo'), driveCost: miningCost(mine, 'drive'),
+      nextDeliverySeconds: (arrival - match.tickNumber) * STEP,
+      nextDeliveryCredits: mine.trips.reduce((total, trip) => total + (trip.departure + trip.duration === arrival ? trip.reward : 0), 0)
+    };
+    income += mining.rigs * mining.cargo / mining.cycleSeconds;
+  }
   return {
-    credits: Math.floor(p.credits), economy: p.economy, training: p.training, missiles: p.missiles, maxLevel: MAX_LEVEL,
-    incomeRate: Number(incomeRate(p).toFixed(2)), trainCost: TRAIN_COST, trainSize: trainSize(p),
-    economyCost: UPGRADE_COSTS.economy[p.economy] ?? null, trainingCost: UPGRADE_COSTS.training[p.training] ?? null,
+    credits: Math.floor(p.credits), economy: p.economy, training: p.training, missiles: p.missiles, maxLevel: MAX_LEVEL, mining,
+    incomeRate: Number(income.toFixed(2)), trainCost: TRAIN_COST, trainSize: trainSize(p),
+    economyCost: p.mining ? null : UPGRADE_COSTS.economy[p.economy] ?? null, trainingCost: UPGRADE_COSTS.training[p.training] ?? null,
     missilesCost: UPGRADE_COSTS.missiles[p.missiles] ?? null, missileCost: MISSILE_COST,
     missileDamage: missileDamage(p), wallCost: WALL_COST, wallStrength: WALL_STRENGTH, turretCost: TURRET_COST,
     turretUpgradeCost: TURRET_UPGRADE_COST

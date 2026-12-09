@@ -269,7 +269,52 @@
     return raster;
   }
 
-  function makeTerrain(nodes,world,portrait) {
+  function miningSites(nodes,world) {
+    const sites=new Map(),placed=[];
+    const scale=world.width/1280;
+    const guards=nodes.map(n=>({x:n.x*world.width,y:n.y*world.height}));
+    for(const [i,n] of nodes.entries()) {
+      if(n.kind!=='base') continue;
+      const home=guards[i],inward=Math.atan2(.46*world.height-home.y,.5*world.width-home.x);
+      let best=null,bestScore=-Infinity;
+      for(const turn of [.80,-.80,1.30,-1.30,.35,-.35,1.85,-1.85]) {
+        const a=inward+turn,x=home.x+Math.cos(a)*139*scale,y=home.y+Math.sin(a)*139*scale;
+        const margin=Math.min(x-.055*world.width,world.width*.945-x,y-.07*world.height,world.height*.855-y);
+        const clearance=Math.min(...guards.filter(p=>p!==home).concat(placed).map(p=>Math.hypot(x-p.x,y-p.y)));
+        const score=Math.min(clearance,150*scale)+Math.min(0,margin)*4-Math.abs(turn)*2;
+        if(score>bestScore) {bestScore=score;best={x,y};}
+      }
+      placed.push(best);
+      const dx=best.x-home.x,dy=best.y-home.y;
+      const control={x:(home.x+best.x)*.5-dy*.16,y:(home.y+best.y)*.5+dx*.16};
+      sites.set(n.id,{home,control,pit:best});
+    }
+    return sites;
+  }
+
+  function roadPoint(site,t) {
+    const q=1-t,{home,control,pit}=site;
+    return {x:q*q*home.x+2*t*q*control.x+t*t*pit.x,y:q*q*home.y+2*t*q*control.y+t*t*pit.y};
+  }
+
+  function haulRoad(ctx,site,world,portrait) {
+    const project=t=>{const p=roadPoint(site,t);return terrainPoint(p.x,p.y,world,portrait);};
+    const a=project(0),b=terrainPoint(site.control.x,site.control.y,world,portrait),c=project(1);
+    const path=new Path2D();path.moveTo(a.x,a.y);path.quadraticCurveTo(b.x,b.y,c.x,c.y);
+    ctx.save();ctx.lineCap='round';
+    for(const [w,color] of [[11,'#586451'],[8.5,'#a69d7c'],[5,'#736f58']]) {
+      ctx.lineWidth=w;ctx.strokeStyle=color;ctx.stroke(path);
+    }
+    ctx.lineCap='butt';ctx.setLineDash([3,8]);ctx.strokeStyle='#c0af82';ctx.lineWidth=.9;ctx.stroke(path);
+    ctx.restore();
+    for(const t of [.34,.67,.9]) {
+      const p=project(t),next=project(t+.01),dx=next.x-p.x,dy=next.y-p.y,l=Math.hypot(dx,dy)||1;
+      const x=p.x-6*dy/l,y=p.y+6*dx/l;
+      line(ctx,'#364944',2.6,[x,y,x,y-4]);ellipse(ctx,'#ffe39a',x,y-4,1.55,1.05);
+    }
+  }
+
+  function makeTerrain(nodes,world,portrait,hasMining) {
     const cell = world.width >= 1000 ? 3 : 2;
     const left=-320, top=-140;
     const cols=Math.ceil((world.width-2*left)/cell),rows=Math.ceil((world.height-2*top)/cell);
@@ -289,6 +334,7 @@
       }
     }
     const centers=nodes.map(n=>({x:n.x*world.width,y:n.y*world.height}));
+    const mines=hasMining ? miningSites(nodes,world) : new Map();
     const mounds = coast.concat(nodes.map(n => [
       n.x * world.width, n.y * world.height,
       n.kind === 'base' ? 78 : 64, n.kind === 'base' ? 58 : 45,
@@ -297,6 +343,13 @@
       const a=index*2.4+.63, headland=n.kind==='base' ? 51 : 42;
       mounds.push([n.x*world.width+headland*Math.cos(a),n.y*world.height+headland*.70*Math.sin(a),43,28]);
       mounds.push([n.x*world.width-headland*.95*Math.cos(a+.65),n.y*world.height-headland*.63*Math.sin(a+.65),33,23]);
+    }
+    for(const site of mines.values()) {
+      for(const t of [.3,.55,.78,1]) {
+        const p=roadPoint(site,t);
+        centers.push(p);
+        mounds.push([p.x,p.y,t===1?46:40,t===1?39:32]);
+      }
     }
     // Index nearby headlands once. Most open-water samples have no land to evaluate.
     const bucketSize=96, bucketCols=Math.ceil(width/bucketSize), bucketRows=Math.ceil(height/bucketSize);
@@ -365,6 +418,7 @@
     decoratePorts(ctx,nodes,world,portrait,field,{left,top,cols,rows,cell});
     scenery.sort((a,b) => a.y - b.y);
     for (const item of scenery) (item.tree ? tree : stone)(ctx, item.x, item.y, item.s);
+    for(const site of mines.values()) haulRoad(ctx,site,world,portrait);
     if(world.width>=1000) {
       const wreck=terrainPoint(world.width*.50+31,world.height*.475+4,world,portrait);
       groundedFreighter(ctx,wreck.x,wreck.y);
@@ -379,7 +433,7 @@
       ctx.fillStyle=edge;
       ctx.fillRect(Math.min(x0,x1),Math.min(y0,y1),x0===x1?canvas.width:44,y0===y1?canvas.height:44);
     }
-    return {canvas,left:outputLeft,top:outputTop};
+    return {canvas,left:outputLeft,top:outputTop,mines};
   }
 
   // Isometric workshops have lit roof ridges, shadow walls, vents and faction panels.
@@ -444,6 +498,84 @@
     polygon(ctx, '#aaa788', [-26,1, -2,-11, 24,0, 0,12]);
     polygon(ctx, '#798579', [-22,1, -2,-9, 20,0, 0,10]);
     line(ctx,color,2,[-21,4, -10,9]);
+  }
+
+  function oreCrystal(ctx,x,y,size) {
+    ctx.save();ctx.translate(x,y);ctx.scale(size,size);
+    polygon(ctx,'#ae542a',[-3,0,-4,-5,0,-12,4,-7,3,-1,0,1]);
+    polygon(ctx,'#ffae46',[-3,0,-4,-5,0,-12,0,-3]);
+    polygon(ctx,'#ffe7a0',[0,-12,4,-7,0,-3,-1,-7]);
+    ctx.restore();
+  }
+
+  function driftMine(ctx,color) {
+    ellipse(ctx,'rgba(19,33,31,.4)',2,3,24,8);
+    // A cut rock face, steel portal and suspended ore chute share the same loading apron.
+    polygon(ctx,'#454f4e',[-22,1,-20,-13,-12,-22,-1,-25,9,-18,15,-6,14,3,1,9]);
+    polygon(ctx,'#858673',[-22,0,-20,-13,-12,-22,-3,-24,-9,-15,-13,-6]);
+    polygon(ctx,'#686f61',[-12,-15,-3,-24,3,-22,9,-18,6,-13,1,-17,-8,-9]);
+    polygon(ctx,'#56645b',[-21,-1,-13,-6,-8,-11,-9,2,-16,5]);
+    line(ctx,'#c2aa74',1.1,[-20,-8,-14,-13,-11,-13,-8,-18]);
+    oreCrystal(ctx,-15,-1,.65);oreCrystal(ctx,-19,-3,.46);oreCrystal(ctx,-12,-4,.36);
+    oreCrystal(ctx,5,-16,.55);oreCrystal(ctx,9,-14,.34);
+    polygon(ctx,'#172b2c',[-10,3,-10,-9,-4,-16,5,-16,11,-10,11,4,0,8]);
+    polygon(ctx,'#344a49',[-10,3,-10,-9,-4,-16,5,-16,11,-10,11,4,7,5,7,-8,3,-12,-2,-12,-6,-7,-6,5]);
+    line(ctx,'#c7b48b',2.5,[-10,2,-10,-9,-4,-16,5,-16,11,-10,11,2]);
+    line(ctx,'#f0ac50',1.1,[-7,2,-7,-8,-3,-13,4,-13,8,-9,8,2]);
+    polygon(ctx,'#b48c52',[-9,3,3,-1,14,3,1,10]);
+    line(ctx,'#4c554c',1.4,[-5,5,3,2,9,4]);line(ctx,'#4c554c',1.2,[-1,7,7,4]);
+    line(ctx,'#f5d375',1.5,[-3,-9,2,-10]);line(ctx,'#c18440',1.1,[-5,-4,0,-5]);
+    // An angled gantry holds a hopper over the truck, with a faction stripe and work lights.
+    workshop(ctx,14,1,6,5,6,'#d79d53');
+    line(ctx,'#334548',3.6,[15,-4,15,-17,5,-20,-2,-17]);
+    line(ctx,'#e7b365',2,[16,-4,16,-18,6,-21,-2,-18,7,-16,15,-17]);
+    polygon(ctx,'#414f49',[-4,-18,3,-20,6,-17,4,-12,0,-10,-3,-14]);
+    polygon(ctx,color,[-3,-17,3,-19,5,-17,-1,-15]);
+    ellipse(ctx,'#fff0a7',-1,-13,1.4,.9);ellipse(ctx,'#fff1ac',11,-10,1.5,.95);
+    line(ctx,'#374646',3.4,[-6,-16,-11,-20,-17,-11]);
+    line(ctx,'#d2a065',1.5,[-6,-17,-11,-21,-17,-12]);
+    cuttingHead(ctx,0);
+  }
+
+  function cuttingHead(ctx,angle) {
+    ctx.save();ctx.translate(-16,-9);ctx.scale(.84,1);
+    ellipse(ctx,'#30403c',0,0,5.3,5.3);
+    ctx.rotate(angle);
+    for(let i=0;i<5;i++) {
+      ctx.rotate(TAU/5);
+      polygon(ctx,'#e0b86d',[.7,-1.1,1.5,-4.8,3.4,-3.8,1.7,-1]);
+    }
+    ellipse(ctx,'#a2e2da',0,0,1.4,1.4);ctx.restore();
+  }
+
+  function oreHauler(ctx,color,load,tip) {
+    ellipse(ctx,'rgba(10,26,28,.45)',1,2,13,4.3);
+    polygon(ctx,'#222f30',[-12,-2,4,-5,12,-1,12,3,-3,6,-12,3]);
+    for(const x of [-8,-2,7]) {
+      const y=3.6-x*.12;
+      ellipse(ctx,'#253236',x,y,2.9,2.65);
+      ellipse(ctx,'#88918a',x,y,1.45,1.5);
+      ellipse(ctx,'#424d47',x,y,.65,.7);
+    }
+    // Lifting the front of the bed empties the ore over the rear axle.
+    ctx.save();ctx.translate(-9,0);ctx.rotate(-tip*.48);ctx.translate(9,0);
+    polygon(ctx,'#514b3d',[-12,-6,-2,-9,5,-6,4,-1,-6,2,-11,0]);
+    polygon(ctx,'#d5a35c',[-12,-6,-5,-3,5,-6,4,-2,-6,1,-11,-1]);
+    polygon(ctx,'#303c37',[-12,-6,-2,-9,5,-6,-5,-3]);
+    line(ctx,'#f3cd83',1.1,[-12,-6,-2,-9,5,-6,-5,-3,-12,-6]);
+    if(load>0) {
+      oreCrystal(ctx,-6,-4,.55*load);oreCrystal(ctx,-2,-5,.78*load);
+      oreCrystal(ctx,1,-5,.48*load);
+    } else {
+      line(ctx,'#799084',.85,[-8,-6,-4,-4.8]);line(ctx,'#799084',.85,[-4,-7,-.3,-5.8]);
+    }
+    ctx.restore();
+    polygon(ctx,'#476468',[4,-1,4,-7,8,-10,12,-8,14,-2,13,1,8,3]);
+    polygon(ctx,color,[4,-7,8,-10,12,-8,9,-6]);
+    polygon(ctx,'#bde6d9',[6,-6,9,-7,11,-7,12,-4,7,-3]);
+    polygon(ctx,'#617873',[5,-1,13,-3,13,1,8,3]);
+    line(ctx,'#fff3ac',1.6,[12,-2,14,-2.6]);
+    line(ctx,color,1.5,[5,.3,8,1.2,11,.4]);
   }
 
   function beacon(ctx,x,y,height) {
@@ -730,7 +862,7 @@
     base:['#293d3b','#718d78'],crown:['#302f29','#af9159'],ember:['#402f2b','#bc724b'],
     tide:['#1e353d','#6aada9'],economy:['#36392c','#aa955c'],training:['#273a32','#87a788'],
     missiles:['#312f42','#927eaa'],wall:['#2b363a','#849d9c'],turret:['#233839','#6bafaa'],
-    gale:['#2a363f','#88abbc'],quarry:['#39302e','#b18b79'],
+    gale:['#2a363f','#88abbc'],quarry:['#39302e','#b18b79'],mining:['#293334','#c59251'],
   };
   const thumbCache=new WeakMap();
   function drawThumbnail(canvas,{kind='base',ownerColor=BRASS,level=0,wall=0,turret=false,turretUpgrade=null}={}) {
@@ -778,6 +910,10 @@
       }
     } else if (kind==='base') headquarters(ctx,color);
     else if (kind==='economy') economyYard(ctx,color,level);
+    else if (kind==='mining') {
+      ctx.translate(-5,-2);driftMine(ctx,color);ctx.translate(13,12);ctx.scale(1.05,1.05);
+      oreHauler(ctx,color,1,0);
+    }
     else if (kind==='training') trainingYard(ctx,color,level);
     else if (kind==='missiles') missileLab(ctx,color);
     else if (kind==='turret') {
@@ -899,7 +1035,7 @@
     let width = 0, height = 0, pixelRatio = 1, spriteScale = 1, transform = null;
     let hits = [], previousFleets = new Map(), previousMissiles = new Map(), targetsAt = 0, tweenMs = 150;
     const headings=new Map(), seenShots=new Set(), pulses=new Map(), nextRapidPort=new Map();
-    const structures=new Map();
+    const structures=new Map(),mineSprites=new Map(),deliveries=new Map();
     let seaTile=null;
     let needsFrame = true, inViewport = true, turning = false;
     const motionPreference = window.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -938,6 +1074,7 @@
         const remaining=cue.ends-now;
         if(remaining>0) next=Math.min(next,remaining);
       }
+      for(const until of deliveries.values()) if(until>now) next=Math.min(next,until-now);
       if (Number.isFinite(next)) effectTimer=setTimeout(()=>{
         schedule();
         scheduleEffectExpiry();
@@ -1064,7 +1201,8 @@
       const moving = (view.fleets || []).length || (view.pings || []).length ||
         (view.missiles || []).length || pulses.size || (view.impacts || []).some(impact => impact.ttl > (now-targetsAt)/1000);
       const showSurge=surge && now<surgeEnds;
-      const animated = !reduced && view.phase !== 'ended' && (moving || turning || selection.preview || selection.to || showSurge);
+      const hauling=view.phase==='playing' && view.miningConvoys?.length && now-targetsAt<850;
+      const animated = !reduced && view.phase !== 'ended' && (moving || turning || hauling || selection.preview || selection.to || showSurge);
       const minDelay = moving ? 45 : 90;
       if (needsFrame || now - lastPaint >= minDelay) {
         width = canvas.clientWidth;
@@ -1148,14 +1286,104 @@
       return sprite;
     }
 
+    function miningSprite(color,kind,load=0,tip=0) {
+      const key=[color,kind,load,tip].join('|');
+      if(mineSprites.has(key)) return mineSprites.get(key);
+      const sprite=document.createElement('canvas');
+      sprite.width=104;sprite.height=88;
+      const art=sprite.getContext('2d');
+      art.setTransform(2,0,0,2,52,58);
+      if(kind==='pit') driftMine(art,color);
+      else oreHauler(art,color,load,tip);
+      if(mineSprites.size>=88) mineSprites.delete(mineSprites.keys().next().value);
+      mineSprites.set(key,sprite);
+      return sprite;
+    }
+
+    function drawMineSites(world,byId,owners,now) {
+      const projected=new Map();
+      const screen=p=>screenPoint({x:p.x/world.width,y:p.y/world.height});
+      const loading=new Map();
+      for(const rig of view.miningConvoys || []) {
+        if(rig.progress>=.34 && rig.progress<.55) loading.set(rig.owner,rig);
+      }
+      for(const [id,site] of cachedTerrain.mines) {
+        const hq=byId.get(id);
+        if(!hq) continue;
+        const color=owners.get(hq.node.owner)?.color || BRASS;
+        const pit=screen(site.pit),control=screen(site.control);
+        const length=Math.hypot(pit.x-hq.x,pit.y-hq.y);
+        const scale=Math.min(spriteScale,Math.max(.45,length/90));
+        const start=clamp(27*spriteScale/Math.max(1,length),.15,.43);
+        const work={home:hq,control,pit,color,scale,start};
+        projected.set(hq.node.owner,work);
+        ctx.save();ctx.translate(pit.x,pit.y);ctx.scale(scale,scale);
+        ctx.drawImage(miningSprite(color,'pit'),-26,-29,52,44);
+        const rig=loading.get(hq.node.owner);
+        if(rig && !reduced && view.phase==='playing') {
+          cuttingHead(ctx,(rig.progress*rig.durationSeconds+clamp(now-targetsAt,0,800)/1000)*5);
+        }
+        ctx.restore();
+        const bay=roadPoint(work,start),until=deliveries.get(hq.node.owner)||0;
+        const receipt=until>now;
+        ctx.save();ctx.translate(bay.x,bay.y);ctx.scale(scale,scale);
+        polygon(ctx,'#42504c',[-11,2,-1,-3,11,1,12,5,1,10,-11,5]);
+        polygon(ctx,receipt?'#fbc272':'#9b9b7a',[-11,2,-1,-3,11,1,1,6]);
+        polygon(ctx,'#444d43',[-8,2,-1,-1,7,1,0,4]);
+        line(ctx,receipt?'#fff5ad':'#dcb86a',1.5,[-10,4,-4,6]);line(ctx,receipt?'#fff5ad':'#dcb86a',1.5,[5,5,10,3]);
+        if(receipt) {
+          const rise=reduced?2:(1-(until-now)/700)*5;
+          oreCrystal(ctx,1,1-rise,.7);
+        }
+        ctx.restore();
+      }
+      return projected;
+    }
+
+    function drawHauler(rig,site,now) {
+      if(!site || !Number.isFinite(rig.progress) || !(rig.durationSeconds>0)) return;
+      // Between snapshots extend the current trip very briefly. Only a server snapshot
+      // starts the next trip; a stalled connection can never visually pay a second delivery.
+      const elapsed=!reduced && view.phase==='playing' ? clamp(now-targetsAt,0,800)/1000 : 0;
+      const p=clamp(rig.progress+elapsed/rig.durationSeconds,0,1);
+      const outward=p<.34,loading=!outward && p<.55,returning=!outward && !loading && p<.93;
+      const unload=clamp((p-.93)/.07,0,1);
+      const fraction=outward?p/.34:loading?1:returning?1-(p-.55)/.38:0;
+      const {home,pit,control,color,scale,start}=site;
+      const t=lerp(start,.965,fraction),q=1-t;
+      const point=roadPoint(site,t);
+      const tx=q*(control.x-home.x)+t*(pit.x-control.x);
+      const ty=q*(control.y-home.y)+t*(pit.y-control.y);
+      const l=Math.hypot(tx,ty)||1,dx=tx/l,dy=ty/l;
+      const lane=[0,-1,1][rig.index] || 0;
+      const x=point.x-dy*lane*7*scale,y=point.y+dx*lane*7*scale+3*scale;
+      const facing=(outward || loading ? 1 : -1)*(dx<0?-1:1);
+      ctx.save();ctx.translate(x,y);ctx.scale(scale*facing,scale);
+      ctx.rotate(clamp(Math.atan2(dy*(dx<0?-1:1),Math.abs(dx)),-.27,.27)*facing);
+      const fill=outward?0:loading?(p-.34)/.21:returning?1:1-unload;
+      const load=fill>.60?1:fill>.15?.5:0;
+      const tip=unload>.12 && unload<.86 ? 1 : 0;
+      ctx.drawImage(miningSprite(color,'truck',load,tip),-26,-29,52,44);
+      if(loading || (unload>0 && unload<.88)) {
+        const cycle=loading?(p-.34)*rig.durationSeconds*1.8:unload*3;
+        for(let i=0;i<2;i++) {
+          const fall=reduced ? .25+i*.45 : (cycle+i*.5)%1;
+          const px=loading?-3:-10-fall*5,py=loading?-17+fall*11:-5+fall*7;
+          polygon(ctx,i?'#ffc975':'#ffedab',[px-1.3,py,px,py-2.5,px+1.8,py-.8,px+.4,py+1.1]);
+        }
+      }
+      ctx.restore();
+    }
+
     function draw(now,showSurge) {
       const nodes = view.nodes || [], players = view.players || [];
       const world=view.mapSize?.width>0 && view.mapSize?.height>0 ? view.mapSize : originalMap;
       transform=cameraFor(world,nodes);
-      const key = world.width+'x'+world.height+'|'+transform.portrait+'|'+nodes.map(n => n.id + '/' + n.x + '/' + n.y + '/' + n.kind).join('|');
+      const hasMining=!!view.miningConvoys?.length;
+      const key = world.width+'x'+world.height+'|'+transform.portrait+'|'+hasMining+'|'+nodes.map(n => n.id + '/' + n.x + '/' + n.y + '/' + n.kind).join('|');
       if (!cachedTerrain || key !== cachedKey) {
         cachedKey = key;
-        cachedTerrain = makeTerrain(nodes,world,transform.portrait);
+        cachedTerrain = makeTerrain(nodes,world,transform.portrait,hasMining);
       }
       ctx.setTransform(pixelRatio,0,0,pixelRatio,0,0);
       ctx.fillStyle=openSea();
@@ -1185,6 +1413,7 @@
       const ownerById = new Map(players.map((p, i) => [p.id, { color:p.color, slot:i, name:p.name }]));
       const markers = nodes.map(n => ({ node:n, ...screenPoint(n) }));
       const byId = new Map(markers.map(m => [m.node.id,m]));
+      const workings=drawMineSites(world,byId,ownerById,now);
       hits = markers;
       if (showSurge) surgeSignal(ctx,byId.get(surge.nodeId),surge.phase,spriteScale,now,reduced);
       const from = byId.get(selection.from), to = byId.get(selection.to);
@@ -1246,12 +1475,13 @@
         }
         ctx.restore();
       }
+      for (const rig of view.miningConvoys || []) drawHauler(rig,workings.get(rig.owner),now);
       for (const f of fleets) {
         const pos=craft.get(f.id);
         if(pos) drawFleet(f,pos,ownerById);
       }
       for (const shot of view.missiles || []) drawMissile(shot,byId,ownerById,now);
-      labelNodes(markers, ownerById);
+      labelNodes(markers,ownerById,workings);
       for(const cue of pulses.values()) {
         const m=byId.get(cue.node);
         if(m) drawPulse(m,cue,now);
@@ -1488,7 +1718,7 @@
       }
     }
 
-    function labelNodes(markers,owners) {
+    function labelNodes(markers,owners,workings) {
       const compact = width < 530 && !selection.projector;
       const font = selection.projector ? clamp(width/86,14,24) : compact ? (selection.battleHud?11:10) : clamp(width/76,11,15);
       ctx.font = '600 ' + font + 'px system-ui, sans-serif';
@@ -1499,6 +1729,15 @@
       const blocked = markers.map(m => ({
         x:m.x-18*spriteScale, y:m.y-27*spriteScale, w:36*spriteScale, h:34*spriteScale,
       }));
+      for(const site of workings.values()) {
+        const {pit,scale,start}=site;
+        blocked.push({x:pit.x-16*scale,y:pit.y-19*scale,w:32*scale,h:22*scale});
+        // Keep HQ placards off the unloading bay and the first stretch of the haul road.
+        for(const t of [start,(start+1)*.5]) {
+          const p=roadPoint(site,t);
+          blocked.push({x:p.x-14*scale,y:p.y-9*scale,w:28*scale,h:17*scale});
+        }
+      }
       const labels = [];
       for (const m of ordered) {
         const n = m.node, owner = owners.get(n.owner);
@@ -1551,8 +1790,14 @@
         const newRound=view?.matchId!==nextView.matchId || !!selection.preview!==!!nextSelection?.preview ||
           (view?.phase==='ended' && nextView.phase==='playing');
         if(newRound) {
-          headings.clear();seenShots.clear();pulses.clear();nextRapidPort.clear();
+          headings.clear();seenShots.clear();pulses.clear();nextRapidPort.clear();deliveries.clear();
         } else {
+          if(view?.phase==='playing' && nextView.phase==='playing' && view.miningConvoys?.length) {
+            const prior=new Map(view.miningConvoys.map(rig=>[rig.owner+'/'+rig.index,rig.progress]));
+            for(const rig of nextView.miningConvoys || []) {
+              if(rig.progress<.04 && prior.get(rig.owner+'/'+rig.index)>.90) deliveries.set(rig.owner,now+700);
+            }
+          }
           for(const node of nextView.nodes || []) {
             const heading=headings.get(node.id);
             if(heading && node.turretTarget!=null &&
@@ -1606,6 +1851,7 @@
       canvas.removeEventListener('dblclick',doubleClickMap);
       cachedTerrain = null;
       structures.clear();
+      mineSprites.clear();
       hits = [];
     }
     return { update, destroy };

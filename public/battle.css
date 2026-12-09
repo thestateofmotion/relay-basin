@@ -299,3 +299,62 @@ body.battle-hud[data-hud-detail="help"] {--hud-dock-height:109px;--hud-top-heigh
 @media (max-height:520px) and (orientation:landscape) {
   .battle-hud #hud-panels:is([data-count="5"],[data-count="6"]) {height:calc(100dvh - var(--hud-top-height) - 39px)}
 }
+
+/* Fleet panel */
+.battle-hud #mining-shortcuts {display:flex;justify-content:flex-end;margin:-3px 0 3px}
+.battle-hud #combat-shortcut {
+  display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:32px;padding:2px 4px;
+  border:0;background:transparent;color:#d1dbc8;font:650 11px/1.2 system-ui,sans-serif;cursor:pointer
+}
+.battle-hud #combat-shortcut svg {width:13px;height:13px}
+.battle-hud #mining-card {
+  margin:0 0 7px;border:1px solid #807454;border-radius:7px;overflow:hidden;
+  background:#202b20;color:#f3edd7
+}
+.battle-hud #mining-card summary {
+  display:grid;gap:7px;padding:7px 8px;cursor:pointer;list-style:none;background:#263125
+}
+.battle-hud #mining-card summary::-webkit-details-marker {display:none}
+.battle-hud .mining-title {display:grid;grid-template-columns:42px minmax(0,1fr) 14px;align-items:center;gap:7px}
+.battle-hud .mining-title canvas {display:block;width:42px;height:32px;border-radius:4px}
+.battle-hud .mining-title strong {font:700 15px/1.15 system-ui,sans-serif;letter-spacing:-.03em}
+.battle-hud .mining-title svg {width:14px;height:14px;color:#dcca95;transform:rotate(-90deg)}
+.battle-hud #mining-card[open] .mining-title svg {transform:none}
+.battle-hud .mining-stats {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.battle-hud .mining-stats>span {display:grid;grid-template-rows:auto 1fr;align-items:end;gap:1px;padding-left:6px;border-left:1px solid #5c664d}
+.battle-hud .mining-stats small,.battle-hud .mining-delivery small {color:#c7d1b9;font:650 10px/1.2 system-ui,sans-serif}
+.battle-hud .mining-stats b {color:#f2f4d8;font:700 19px/1.1 var(--mono);letter-spacing:-.06em}
+.battle-hud .mining-delivery {display:flex;align-items:baseline;gap:5px;flex-wrap:wrap;padding-top:5px;border-top:1px solid #4c5844}
+.battle-hud .mining-delivery strong {color:#f3d17a;font:700 13px/1.2 var(--mono);white-space:nowrap}
+.battle-hud #mining-eta {color:#e4e6cf;font:600 11px/1.3 var(--mono);white-space:nowrap}
+.battle-hud .mining-controls {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,80px),1fr));gap:4px;padding:0 6px 6px}
+.battle-hud .mining-controls button {
+  display:grid;grid-template-columns:minmax(0,1fr) auto;align-content:center;align-items:baseline;gap:1px 3px;
+  min-height:43px;min-width:0;padding:5px 6px;border:1px solid #52654f;border-radius:5px;
+  background:#2d392b;color:#eaf0dd;text-align:left;cursor:pointer;font:650 12px/1.2 system-ui,sans-serif
+}
+.battle-hud .mining-controls button strong {color:#f3d58b;font:700 11px/1.3 var(--mono);white-space:nowrap}
+.battle-hud .mining-controls button small {grid-column:1/-1;color:#d2dec9;font:500 10px/1.3 system-ui,sans-serif}
+.battle-hud .mining-controls button[data-state="ready"] {border-color:#9c8b54;background:#39412a}
+.battle-hud .mining-controls button[data-state="ready"]:hover {border-color:#e6d082;background:#444e31}
+.battle-hud .mining-controls button:disabled {opacity:1;cursor:default;background:#212a20;border-color:#444f43}
+.battle-hud .mining-controls button:disabled :is(.mining-action,strong,small) {color:#b0bbab}
+.battle-hud .mining-controls button[data-state="max"] strong {font-family:inherit;color:#c6cca9}
+.battle-hud .mining-help {margin:0;padding:2px 8px 7px}
+@container window (min-width:241px) {
+  .battle-hud #mining-card summary {grid-template-columns:1fr 1.12fr;align-items:center;gap:6px}
+  .battle-hud .mining-delivery {grid-column:1/-1}
+  .battle-hud .mining-controls button {grid-template-columns:1fr}
+  .battle-hud .mining-controls button small {grid-column:1}
+}
+@container window (max-width:240px) {
+  .battle-hud #mining-card summary {padding:6px;gap:6px}
+  .battle-hud .mining-title {grid-template-columns:30px minmax(0,1fr) 12px;gap:4px}
+  .battle-hud .mining-title canvas {width:30px;height:28px}
+  .battle-hud .mining-title strong {font-size:13px}
+  .battle-hud .mining-stats b {font-size:16px}
+  .battle-hud .mining-stats>span {padding-left:3px}
+  .battle-hud .mining-delivery {gap:2px 6px}
+  .battle-hud .mining-delivery small {flex-basis:100%}
+  .battle-hud .mining-controls {grid-template-columns:1fr}
+}
