@@ -28,6 +28,8 @@ On a Mac or Linux computer with Node.js installed, open a terminal in the extrac
 
 When you first play, **Move** and **Upgrades** are both pinned open. Open **Train** or **Strike** alongside them, give an order, or tap the map and your other panels stay in place. Tap a panel's pin or double-tap its dock button to pin or unpin it. A single tap on a pinned command brings it into view. **Close** removes just that panel. Your browser remembers the layout for the next match.
 
+Drag a panel by its dotted title and resize it with the striped lower-right corner. Double-click or double-tap that corner to fit its contents to the available screen. If the contents still overflow, drag the wide side grip, use your mouse wheel, or swipe inside the panel. With a keyboard, focus the title or corner and use the arrow keys. Hold Shift for larger steps, or press Enter on the corner to fit. Your device remembers each window's position and size. **Manual → Reset window positions** restores the arranged layout and keeps your open and pinned panels.
+
 The numbers along the edge show squads at your selected source, training batches you can afford, missile launches you can afford, and available upgrades. A funded strike changes to **ready** when you select a valid target. **Scores** shows the standings, and the field manual holds the rules.
 
 Use **Control detail** to choose how much the buttons show. **Icons** keeps the dock compact, **Labels** adds the command names, and **Help** explains what each command does. The browser remembers this setting across matches.

@@ -19,6 +19,8 @@
     const placeholders = new Map()
     const edges = [...document.querySelectorAll("[data-hud-edge]")]
     const viewport = byId("map-window")
+    const chrome = window.PanelChrome.mount(panels)
+    const windows = window.BasinWindowLayout.mount({panels,tray,viewport,edges,storage,onChange:scheduleLayout})
     let matchId = null
     let open = new Set(["move", "upgrades"])
     let pinned = new Set(open)
@@ -45,11 +47,18 @@
 
     function measure() {
       layoutFrame = 0
-      if (!matchId) return
+      if (!matchId || windows.adjusting) return
       const map = viewport.getBoundingClientRect()
       if (!map.width || !map.height) return
-      const next = {top:0,right:0,bottom:0,left:0}
+      windows.refresh()
+      const visible = [...panels.values()].filter(panel=>!panel.hidden)
+      const docked = visible.filter(panel=>panel.dataset.floating!=="true")
+      const custom = docked.length!==visible.length
+      tray.dataset.allFloating = String(custom && !docked.length)
+      tray.dataset.count = String(docked.length)
+      let next = {top:0,right:0,bottom:0,left:0}
       for (const element of edges) {
+        if (custom && element===tray) continue
         const rect = element.getBoundingClientRect()
         if (!rect.width || !rect.height || rect.bottom <= map.top || rect.top >= map.bottom) continue
         const side = element === tray ? getComputedStyle(tray).getPropertyValue("--hud-panel-edge").trim() || "bottom" : element.dataset.hudEdge
@@ -57,6 +66,13 @@
           left:rect.right-map.left, right:map.right-rect.left}[side]
         if (extent !== undefined) next[side] = Math.max(next[side], Math.ceil(extent))
       }
+      if (custom) {
+        const area={left:map.left+next.left,top:map.top+next.top,right:map.right-next.right,bottom:map.bottom-next.bottom}
+        const openArea=window.BasinWindowLayout.freeMapArea(area,visible.map(panel=>panel.getBoundingClientRect()))
+        next={left:Math.ceil(openArea.left-map.left),top:Math.ceil(openArea.top-map.top),
+          right:Math.ceil(map.right-openArea.right),bottom:Math.ceil(map.bottom-openArea.bottom)}
+      }
+      chrome.refresh()
       if (Object.keys(next).some(side => next[side] !== insets[side])) {
         insets = next
         onLayoutChange()
@@ -111,6 +127,7 @@
       const panel = panels.get(key)
       if (!panel) return
       lastTool = key
+      windows.raise(key)
       panel.scrollIntoView({block:"nearest", inline:"nearest"})
       if (keyboard) panel.querySelector("[data-hud-pin],[data-hud-close]")?.focus({preventScroll:true})
     }
@@ -200,6 +217,9 @@
       utility = null
       matchId = id
       body.classList.toggle("battle-hud", Boolean(id))
+      if (id) chrome.activate()
+      windows.setActive(Boolean(id))
+      if (!id) chrome.deactivate()
       const fullscreenContainer = id && byId("hud-screen-slot") || headerActions
       fullscreenContainer.append(fullscreen)
       paintLayout()

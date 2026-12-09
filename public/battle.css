@@ -358,3 +358,105 @@ body.battle-hud[data-hud-detail="help"] {--hud-dock-height:109px;--hud-top-heigh
   .battle-hud .mining-delivery small {flex-basis:100%}
   .battle-hud .mining-controls {grid-template-columns:1fr}
 }
+
+/* Resizable windows retain a title and corner while their contents scroll. */
+.battle-hud #hud-panels [data-hud-panel]:has(>.hud-window-body) {
+  --grip-width:25px;--content-gutter:8px;--chrome-gap:2px;
+  display:grid;position:relative;overflow:hidden;padding:0;
+  grid-template-columns:minmax(0,1fr) var(--grip-width);
+  grid-template-rows:auto minmax(0,1fr) var(--grip-width);
+  align-items:stretch;scroll-padding:0
+}
+.battle-hud #hud-panels [data-hud-panel][data-floating="true"] {
+  position:fixed;inset:auto;max-width:none;max-height:none;justify-self:auto;
+  box-shadow:0 8px 28px #06110899,0 0 0 1px #c2d7b338
+}
+.battle-hud #hud-panels[data-all-floating="true"] {height:0;min-height:0}
+.battle-hud #hud-panels details[open]:has(>.hud-window-body)::details-content {display:contents}
+.battle-hud #hud-panels [data-hud-panel]:has(>.hud-window-body)>:is(.hud-panel-head,.hud-sheet-head,.split) {
+  grid-column:1/-1;grid-row:1;position:relative;top:auto;z-index:auto;
+  margin:0;padding:2px 3px 2px 4px;min-width:0
+}
+.battle-hud #hud-panels [data-hud-panel]:has(>.hud-window-body) h2:has([data-panel-move]),
+.battle-hud #hud-panels .hud-sheet-head>div:has([data-panel-move]) {flex:1;min-width:0}
+.battle-hud #hud-panels [data-panel-move] {
+  display:inline-flex;align-items:center;gap:6px;width:100%;min-width:0;min-height:38px;
+  margin:0;padding:1px 2px;border:0;border-radius:4px;background:transparent;
+  text-align:left;color:inherit;font:inherit;letter-spacing:inherit;line-height:1.12;
+  cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none
+}
+.battle-hud [data-panel-move]::before {
+  content:"";flex:0 0 8px;width:8px;height:17px;
+  background:radial-gradient(ellipse at center,#b6c4aa 1.3px,transparent 1.5px) 0 0 / 4px 5px
+}
+.battle-hud #hud-panels [data-panel-move]:hover {background:#334737}
+.battle-hud #hud-panels [data-panel-move]:active {cursor:grabbing;background:#3b4f3d}
+.battle-hud #hud-panels .hud-window-body {
+  grid-column:1;grid-row:2/4;min-height:0;min-width:0;padding:6px var(--content-gutter) 9px;
+  overflow:auto;overscroll-behavior:contain;scrollbar-width:none;scroll-padding-block:5px 8px;
+  -webkit-overflow-scrolling:touch
+}
+.battle-hud #hud-panels .hud-window-body::-webkit-scrollbar {display:none}
+.battle-hud #hud-panels [data-hud-panel]:has(>.hud-scroll-rail[hidden])>.hud-window-body {
+  grid-column:1/-1;padding-right:calc(var(--grip-width) + var(--chrome-gap))
+}
+.battle-hud #hud-panels .hud-scroll-rail {
+  grid-column:2;grid-row:2;position:relative;margin:2px 0 0;padding:0;min-height:0;min-width:0;
+  border:0;background:#1c2b20;touch-action:none
+}
+.battle-hud .hud-scroll-rail::before {
+  content:"";position:absolute;top:0;bottom:0;left:50%;width:2px;background:#485944;pointer-events:none
+}
+.battle-hud #hud-panels [data-panel-scroll] {
+  position:absolute;top:0;left:0;width:100%;min-height:0;margin:0;padding:0;border:0;
+  background:transparent;cursor:ns-resize;touch-action:none;user-select:none;-webkit-user-select:none
+}
+.battle-hud [data-panel-scroll]::before {
+  content:"";position:absolute;inset:0 2px;border:1px solid #859776;border-radius:5px;
+  background:#485d46;box-shadow:inset 0 1px #b2c2a027;pointer-events:none
+}
+.battle-hud [data-panel-scroll]::after {
+  content:"";position:absolute;left:50%;top:50%;width:10px;height:8px;
+  transform:translate(-50%,-50%);background:repeating-linear-gradient(to bottom,#d6dfc7 0 1px,transparent 1px 3px);pointer-events:none
+}
+.battle-hud [data-panel-scroll]:active::before,.battle-hud [data-panel-scroll]:hover::before {background:#5c7253;border-color:#b4cba4}
+.battle-hud #hud-panels [data-panel-resize] {
+  grid-column:2;grid-row:3;z-index:1;position:relative;align-self:stretch;justify-self:stretch;
+  min-width:0;min-height:0;width:100%;height:100%;margin:0;padding:0;
+  border:0;border-top:1px solid #52644e;border-left:1px solid #52644e;
+  border-radius:4px 0 0 0;background:#304233;color:var(--window-accent);
+  cursor:nwse-resize;touch-action:none;user-select:none;-webkit-user-select:none
+}
+.battle-hud [data-panel-resize]::after {
+  content:"";position:absolute;right:4px;bottom:4px;width:15px;height:15px;
+  clip-path:polygon(100% 0,100% 100%,0 100%);
+  background:repeating-linear-gradient(135deg,currentColor 0 2px,transparent 2px 5px);pointer-events:none
+}
+.battle-hud #hud-panels [data-panel-resize]:hover,.battle-hud #hud-panels [data-panel-resize]:active {background:#4a5f46}
+.battle-hud #hud-panels :is([data-panel-move],[data-panel-resize],[data-panel-scroll],.hud-window-body):focus-visible {outline-offset:-2px}
+.battle-hud #hud-reset-layout {width:100%;min-height:42px;justify-content:flex-start;margin:2px 0 6px}
+.battle-hud #hud-reset-layout svg {width:16px;height:16px;flex:none}
+@media (pointer:coarse) {
+  .battle-hud #hud-panels [data-hud-panel]:has(>.hud-window-body) {--grip-width:28px}
+}
+@container window (max-width:240px) {
+  .battle-hud #hud-panels .hud-window-body {--content-gutter:5px}
+  .battle-hud #hud-panels [data-panel-move] {gap:4px;min-height:36px}
+  .battle-hud #hud-panels [data-panel-move]::before {flex-basis:7px;width:7px}
+  .battle-hud #hud-panels #scores-card h2:has([data-panel-move]) svg {display:none}
+  .battle-hud #hud-reset-layout {justify-content:center;white-space:normal;font-size:12px}
+}
+@container window (min-width:290px) {
+  .battle-hud[data-hud-detail="help"] #hud-panels [data-panel-move]::after {
+    content:"Drag";margin-left:3px;color:#c1cfb9;font:500 10px/1.2 system-ui,sans-serif;letter-spacing:0
+  }
+}
+
+@container window (max-width:200px) {
+  .battle-hud .hud-window-body .mining-title {grid-template-columns:22px minmax(0,1fr) 10px;gap:3px}
+  .battle-hud .hud-window-body .mining-title canvas {width:22px;height:24px}
+  .battle-hud .hud-window-body .mining-title strong {font-size:12px}
+  .battle-hud .hud-window-body .mining-stats small {font-size:9px}
+  .battle-hud .hud-window-body #strike-section>.split {flex-wrap:wrap;gap:3px}
+  .battle-hud .hud-window-body .hud-route-link {padding-inline:4px;font-size:12px}
+}
