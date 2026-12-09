@@ -26,9 +26,11 @@ On a Mac or Linux computer with Node.js installed, open a terminal in the extrac
 
 ## Your first move
 
-When you first play, **Move** and **Upgrades** are both pinned open. Open **Train** or **Strike** alongside them, give an order, or tap the map and your other panels stay in place. Tap a panel's pin or double-tap its dock button to pin or unpin it. A single tap on a pinned command brings it into view. **Close** removes just that panel. Your browser remembers the layout for the next match.
+**Command** view opens on **Move**. Tap a relay on the map and choose **Send half** to leave a garrison behind, or **Send all** to commit the whole group. **Move**, **Train**, **Strike**, and **Upgrades** share one panel. Switch between them to keep working on the same route. With a destination selected, **Send half** is also available while you train or shop.
 
-Drag a panel by its dotted title and resize it with the striped lower-right corner. Double-click or double-tap that corner to fit its contents to the available screen. If the contents still overflow, drag the wide side grip, use your mouse wheel, or swipe inside the panel. With a keyboard, focus the title or corner and use the arrow keys. Hold Shift for larger steps, or press Enter on the corner to fit. Your device remembers each window's position and size. **Manual → Reset window positions** restores the arranged layout and keeps your open and pinned panels.
+In **Upgrades**, choose **Mining** for rigs, cargo and drive, **Research** for squad and missile improvements, or **Defenses** to arm a relay. **Scores** and **Manual** open in the same space. Tap the same utility again or press Escape to return to your command.
+
+Choose **Windows** to keep several commands open side by side. Tap a panel's pin or double-tap its dock button to pin it. Drag a window by its dotted title and resize it with the striped corner. Double-click or double-tap the corner to fit its contents. Drag the side grip, use your mouse wheel, or swipe inside to scroll. Keyboard users can focus the title or corner and use the arrow keys, with Shift for larger steps. **Manual → Reset window positions** restores the arranged layout. Choose **Command** to switch back. Your browser remembers your view, pins, and window positions.
 
 The numbers along the edge show squads at your selected source, training batches you can afford, missile launches you can afford, and available upgrades. A funded strike changes to **ready** when you select a valid target. **Scores** shows the standings, and the field manual holds the rules.
 
@@ -55,7 +57,7 @@ The **From** and **To** cards remember your route through orders, upgrades and a
 
 ## Mining at headquarters
 
-Every commander starts with one industrial rig. Watch it drive out to the mine, load ore, and haul it home. The first delivery pays **12 credits at 30 seconds**. Headquarters also supplies **0.30 credits per second** between deliveries. Open **Upgrades** to see when the next load is due and how much it will pay.
+Every commander starts with one industrial rig. Watch it drive out to the mine, load ore, and haul it home. The first delivery pays **12 credits at 30 seconds**. Headquarters also supplies **0.30 credits per second** between deliveries. Open **Upgrades → Mining** to see when the next load is due and how much it will pay.
 
 | Mining upgrade | First purchase | Second purchase |
 | --- | --- | --- |
@@ -71,7 +73,7 @@ Average credits per minute equal **18 from HQ + 60 × rigs × credits per load �
 
 The **Upgrades** button lights up when you can afford mining equipment, combat research, or a defense on a relay you hold. In **Train** and **Strike**, the **×2** and **×3** shortcuts show the quantity and total price for a single purchase. Training batches arrive together at headquarters. Select a neutral or rival relay to arm the missile launcher. Each missile in a salvo costs 24 credits.
 
-To watch a turret in action, open **Upgrades**, select one of your relays under **Relay turret**, and build it. Incoming enemy squads give the turret a target. Watch the barrel turn, then follow the shot to the approaching convoy on the projected map. A turret and a wall can defend the same relay. Losing the relay destroys the turret.
+To watch a turret in action, open **Upgrades → Defenses**, select one of your relays under **Relay turret**, and build it. Incoming enemy squads give the turret a target. Watch the barrel turn, then follow the shot to the approaching convoy on the projected map. A turret and a wall can defend the same relay. Losing the relay destroys the turret.
 
 Select a built turret in the same panel to choose **Range** or **Rapid fire**. Each turret gets one choice. Look for the long barrel and scanner on a Range turret, or the two short barrels on a Rapid fire turret. You can make a different choice at your next relay.
 

@@ -1085,12 +1085,16 @@
       const rect=canvas.getBoundingClientRect();
       const x=(clientX-rect.left)*canvas.clientWidth/rect.width;
       const y=(clientY-rect.top)*canvas.clientHeight/rect.height;
+      // A visible nameplate is its own target. On small screens it can extend
+      // over a neighbouring building's touch radius or overlap an earlier label.
+      for (let i=hits.length-1;i>=0;i--) {
+        const box=hits[i].label;
+        if (x>=box.x && x<=box.x+box.w && y>=box.y && y<=box.y+box.h) return {chosen:hits[i],x,y};
+      }
       let chosen, best = Infinity;
       for (const hit of hits) {
         const d = Math.hypot(x - hit.x, y - hit.y);
-        const inLabel = hit.label && x >= hit.label.x && x <= hit.label.x + hit.label.w &&
-          y >= hit.label.y && y <= hit.label.y + hit.label.h;
-        if ((d <= Math.max(22, 30*spriteScale) || inLabel) && d < best) { best = d; chosen = hit; }
+        if (d <= Math.max(22, 30*spriteScale) && d < best) { best = d; chosen = hit; }
       }
       return {chosen,x,y};
     }
@@ -1414,7 +1418,6 @@
       const markers = nodes.map(n => ({ node:n, ...screenPoint(n) }));
       const byId = new Map(markers.map(m => [m.node.id,m]));
       const workings=drawMineSites(world,byId,ownerById,now);
-      hits = markers;
       if (showSurge) surgeSignal(ctx,byId.get(surge.nodeId),surge.phase,spriteScale,now,reduced);
       const from = byId.get(selection.from), to = byId.get(selection.to);
       const myColor = ownerById.get(selection.me)?.color || '#eae3a8';
@@ -1481,7 +1484,7 @@
         if(pos) drawFleet(f,pos,ownerById);
       }
       for (const shot of view.missiles || []) drawMissile(shot,byId,ownerById,now);
-      labelNodes(markers,ownerById,workings);
+      hits = labelNodes(markers,ownerById,workings);
       for(const cue of pulses.values()) {
         const m=byId.get(cue.node);
         if(m) drawPulse(m,cue,now);
@@ -1778,6 +1781,7 @@
         labels.push(box);
         m.label=box;
       }
+      return ordered;
     }
 
     function update(nextView, nextSelection = {}) {

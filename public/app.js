@@ -48,6 +48,8 @@
   let savedRoute = ""
   let fortifySite = null
   let turretSite = null
+  let preferredUpgradeSection = "mining"
+  try { preferredUpgradeSection = storage?.getItem(storagePrefix+"upgradeSection") || "mining" } catch {}
   let mapZoomed = false
   let busy = false
   let revision = 0
@@ -306,25 +308,30 @@
       selectedTo = priorTo === id ? (oldFrom !== id ? oldFrom : null) : priorTo
       renderOrders()
       updateAtlas()
-      notify("Source set to "+choice.name+".")
+      if (document.body.dataset.commandView !== "focus") notify("Source set to "+choice.name+".")
       return
     }
     if (!legalTarget(choice)) {
-      notify("Rival home bases are protected. Choose a relay.")
+      notify("Home bases are protected. Choose a relay or your own HQ.")
       return
+    }
+    if (battle.isOpen("upgrades") && choice.kind === "relay" && choice.owner === me()) {
+      fortifySite = choice.id
+      turretSite = choice.id
+      if (choice.id === selectedFrom && !byId("upgrade-content-defenses").hidden) {
+        renderOrders()
+        notify(choice.name+" selected for defenses.")
+        return
+      }
     }
     if (choice.id === selectedFrom) {
       notify(choice.name+" is your starting site. Use From to change it.")
       return
     }
     selectedTo = choice.id
-    if (battle.isOpen("upgrades") && choice.kind === "relay" && choice.owner === me()) {
-      fortifySite = choice.id
-      turretSite = choice.id
-    }
     renderOrders()
     updateAtlas()
-    notify("Destination set to "+choice.name+".")
+    if (document.body.dataset.commandView !== "focus") notify("Destination set to "+choice.name+".")
   }
   function normalizeRoute() {
     if (!canOrder()) return
@@ -713,7 +720,6 @@
   function renderMining(stats,tint) {
     const fleet = stats.mining
     show("mining-card",Boolean(fleet))
-    show("mining-shortcuts",Boolean(fleet))
     if (!fleet) return
     write("mining-rigs",String(fleet.rigs))
     write("mining-cargo",String(fleet.cargo))
@@ -741,13 +747,31 @@
     }
   }
 
-  function renderUpgrades(stats) {
-    const combat = combatAvailable()
-    const branches = stats.mining ? ["training"] : ["economy","training"]
-    if (combat) branches.push("missiles")
+  function renderUpgrades(stats,counts) {
+    const available = {mining:Boolean(stats.mining),research:true,defenses:combatAvailable()}
+    const selected = available[preferredUpgradeSection] === true ? preferredUpgradeSection : "research"
+    for (const tab of byId("upgrades-pane").querySelectorAll("[data-upgrade-section]")) {
+      const section = tab.dataset.upgradeSection
+      const active = section === selected
+      tab.hidden = !available[section]
+      tab.tabIndex = active ? 0 : -1
+      tab.setAttribute("aria-selected",String(active))
+      const count = counts[section]
+      tab.dataset.ready = String(count>0)
+      tab.dataset.count = String(count)
+      tab.setAttribute("aria-label",tab.textContent.trim()+", "+count+" "+(count===1 ? "upgrade" : "upgrades")+" available")
+      show("upgrade-content-"+section,active)
+    }
     const commander = state.match.players.find(player => player.id === me())
     const tint = color(commander?.color)
-    renderMining(stats,tint)
+    if (selected === "mining") renderMining(stats,tint)
+    else if (selected === "research") renderResearch(stats,tint)
+    else renderDefenses(stats,tint)
+  }
+
+  function renderResearch(stats,tint) {
+    const branches = stats.mining ? ["training"] : ["economy","training"]
+    if (combatAvailable()) branches.push("missiles")
     markup("upgrades",branches.map(key =>
       '<div class="upgrade"><canvas id="art-'+key+'" width="94" height="84" aria-hidden="true"></canvas><div><div class="split"><strong>'+techNames[key]+'</strong><small id="level-'+key+'"></small></div><p class="small" id="effect-'+key+'"></p></div>'+
       '<div class="upgrade-controls"><button class="secondary wide" id="buy-'+key+'" data-upgrade="'+key+'" aria-describedby="effect-'+key+'"></button></div></div>').join(""))
@@ -761,11 +785,16 @@
       write("buy-"+branch,cost == null ? "Fully upgraded" : action+" · "+cost+" credits")
       thumbnail("art-"+branch,{kind:branch,ownerColor:tint,level})
     }
-    show("wall-card",combat)
+  }
+
+  function renderDefenses(stats,tint) {
+    show("wall-card",true)
     show("turret-card",turretsAvailable())
-    if (!combat) return
     const ownedRelays = state.match.nodes.filter(site => site.kind === "relay" && site.owner === me())
-    if (!ownedRelays.some(site => site.id === fortifySite)) fortifySite = null
+    const suggested = ownedRelays.find(s => s.id === selectedTo) || ownedRelays.find(s => s.id === selectedFrom) ||
+      (ownedRelays.length === 1 ? ownedRelays[0] : null)
+    if (!ownedRelays.some(site => site.id === fortifySite)) fortifySite = suggested?.id || null
+    if (!ownedRelays.some(site => site.id === turretSite)) turretSite = suggested?.id || null
     markup("fortify-site",'<option value="">Choose owned relay</option>'+ownedRelays.map(option).join(""))
     byId("fortify-site").value = fortifySite || ""
     byId("fortify-site").disabled = ownedRelays.length === 0
@@ -773,13 +802,12 @@
     const cost = number(stats.wallCost)
     write("wall-hint",!ownedRelays.length ? "Capture a relay to build its wall." : !fortifySite ? "Choose the relay you want to protect." :
       wall ? "Wall strength "+wall+" / "+stats.wallStrength+". Rebuild once depleted." :
-      stats.credits < cost ? "Requires "+cost+" credits." : "Builds a "+stats.wallStrength+"-point wall at "+node(fortifySite).name+".")
+      stats.credits < cost ? "Need "+Math.ceil(cost-stats.credits)+" more credits for this wall." : "Builds a "+stats.wallStrength+"-point wall at "+node(fortifySite).name+".")
     write("fortify",wall ? "Wall standing" : "Build wall · "+cost+" credits")
     thumbnail("wall-art",{kind:"wall",ownerColor:tint,wall})
     if (turretsAvailable()) renderTurret(ownedRelays,stats,tint)
   }
   function renderTurret(ownedRelays,stats,tint) {
-    if (!ownedRelays.some(site => site.id === turretSite)) turretSite = null
     markup("turret-site",'<option value="">Choose owned relay</option>'+ownedRelays.map(option).join(""))
     byId("turret-site").value = turretSite || ""
     byId("turret-site").disabled = ownedRelays.length === 0
@@ -828,15 +856,17 @@
   }
   function affordableUpgrades(stats) {
     const canBuy = cost => Number.isFinite(cost) && cost <= stats.credits
-    const research = stats.mining ? miningBranches : ["economy"]
-    let count = [...research,"training","missiles"].filter(branch => canBuy(upgradePrice(stats,branch))).length
+    const research = stats.mining ? ["training"] : ["economy","training"]
+    if (combatAvailable()) research.push("missiles")
+    const purchasable = branches => branches.filter(branch => canBuy(upgradePrice(stats,branch))).length
+    const counts = {mining:stats.mining ? purchasable(miningBranches) : 0,research:purchasable(research),defenses:0}
     for (const site of state.match.nodes) {
       if (site.kind !== "relay" || site.owner !== me()) continue
-      if (!site.wall && canBuy(stats.wallCost)) count++
-      if (!site.turret && canBuy(stats.turretCost)) count++
-      if (site.turret && !site.turretUpgrade && canBuy(stats.turretUpgradeCost)) count++
+      if (!site.wall && combatAvailable() && canBuy(stats.wallCost)) counts.defenses++
+      if (!site.turret && turretsAvailable() && canBuy(stats.turretCost)) counts.defenses++
+      if (site.turret && !site.turretUpgrade && turretResearchAvailable() && canBuy(stats.turretUpgradeCost)) counts.defenses++
     }
-    return count
+    return counts
   }
   function showBatchActions(kind,stats,allowed) {
     const group = byId(kind+"-batches")
@@ -852,6 +882,41 @@
       button.setAttribute("aria-label",(isTrain ? "Train " : "Launch ")+units+" for "+(batches*cost)+" credits")
     }
   }
+  function squadCount(amount) { return amount+" "+(amount===1 ? "squad" : "squads") }
+
+  function renderRoute(source,target,scout) {
+    const slots = number(source?.units)
+    const focus = document.body.dataset.commandView === "focus"
+    const halfCount = half(slots)
+    write("send-half","Send half · "+halfCount)
+    write("send-all","Send all · "+slots)
+    show("quick-send",focus && !battle.isOpen("move") && Boolean(scout) && slots>0)
+    write("quick-send-label","Send half · "+halfCount)
+    if (scout) byId("quick-send").setAttribute("aria-label","Send half, "+squadCount(halfCount)+", from "+source.name+" to "+target.name)
+    show("route-scout",Boolean(scout))
+    if (!scout) {
+      write("hud-selection",focus ? "Tap a destination on the map" : "From "+(source?.name || "headquarters"))
+      write("command-route-detail",source ? source.name+" · "+squadCount(slots)+" ready" : "Choose a starting site you own.")
+      return
+    }
+    const friendly = friendlyOwner(target.owner)
+    const action = friendly ? "Reinforce" : target.owner ? "Attack" : "Capture"
+    const moving = (state.match.fleets || []).reduce((n,f) =>
+      n+(f.owner===me() && f.from===source.id && f.to===target.id ? number(f.units) : 0),0)
+    const eta = scout.seconds+"s"
+    const routeName = source.name+" → "+target.name
+    write("hud-selection",focus ? routeName : routeName+" · "+eta)
+    const detail = [action+" · "+eta+" ETA",slots+" ready"]
+    if (moving) detail.push(moving+" en route")
+    if (scout.approach) detail.push("Turret")
+    write("command-route-detail",detail.join(" · "))
+    const defense = friendly ? squadCount(number(target.units))+" stationed" : number(target.units)+" defenders"+
+      (number(target.wall) ? " + "+number(target.wall)+" wall" : "")
+    const threat = scout.approach ? " · Turret range after "+scout.entrySeconds+"s (final "+Math.round(scout.approach*100)+"%)" : ""
+    write("route-scout",action+" · "+eta+" ETA · "+defense+threat)
+    byId("route-scout").classList.toggle("threat",Boolean(scout.approach))
+  }
+
   function renderOrders() {
     normalizeRoute()
     const sites = state.match.nodes
@@ -863,22 +928,13 @@
       renderEndpoint("source",node(selectedFrom))
       renderEndpoint("target",node(selectedTo))
     }
-    const available = number(node(selectedFrom)?.units)
-    write("send-half","Send half · "+half(available))
-    write("send-all","Send all · "+available)
+    const source = node(selectedFrom), target = node(selectedTo)
+    const available = number(source?.units)
     const stats = state.private
     const scout = window.RelayTravel?.scout(state.match,selectedFrom,selectedTo,me())
-    write("hud-selection",scout ? node(selectedFrom).name+" → "+node(selectedTo).name+" · "+scout.seconds+"s" :
-      "From "+(node(selectedFrom)?.name || "headquarters"))
-    show("route-scout",Boolean(scout))
-    if (scout) {
-      const target = node(selectedTo)
-      const action = friendlyOwner(target?.owner) ? "Reinforce" : "Squad ETA"
-      const threat = scout.approach ? " · Turret range after "+scout.entrySeconds+"s (final "+Math.round(scout.approach*100)+"%)" : ""
-      write("route-scout",action+" · "+scout.seconds+"s"+threat)
-      byId("route-scout").classList.toggle("threat",Boolean(scout.approach))
-    }
-    const upgrades = affordableUpgrades(stats)
+    renderRoute(source,target,scout)
+    const upgradeCounts = affordableUpgrades(stats)
+    const upgrades = upgradeCounts.mining+upgradeCounts.research+upgradeCounts.defenses
     const launches = stats.missileCost ? Math.floor(stats.credits/stats.missileCost) : 0
     const trainBatches = stats.trainCost ? Math.floor(stats.credits/stats.trainCost) : 0
     const armed = launches > 0 && Boolean(scout) && missileTarget()
@@ -896,6 +952,11 @@
     byId("hud-strike").dataset.ready = String(launches > 0)
     byId("hud-strike").dataset.armed = String(armed)
     write("train","Train "+stats.trainSize+" squads · "+stats.trainCost+" credits")
+    const home = node(state.match.players.find(player => player.id===me())?.home)
+    const garrison = number(home?.units)
+    const trainingHint = stats.trainCost>stats.credits ? "Need "+Math.ceil(stats.trainCost-stats.credits)+" more credits." :
+      "One batch brings it to "+squadCount(garrison+stats.trainSize)+"."
+    write("train-hint",(home?.name || "Headquarters")+" has "+squadCount(garrison)+". "+trainingHint)
     showBatchActions("train",stats,true)
     show("strike-section",combatAvailable())
     if (combatAvailable()) {
@@ -903,10 +964,12 @@
       write("missile-action","Launch missile · "+stats.missileCost+" credits")
       write("missile-power",launches+" affordable · "+stats.missileDamage+" damage each")
       showBatchActions("missile",stats,missileTarget())
-      write("missile-hint",!missileTarget() ? "Choose an enemy or neutral relay as To." :
-        stats.credits < stats.missileCost ? "Requires "+stats.missileCost+" credits." : "Target locked · "+node(selectedTo).name+" from "+node(selectedFrom).name+".")
+      const targetHint = target ? target.name+" is friendly. Choose an enemy or neutral relay." : "Tap an enemy or neutral relay on the map, or choose a route."
+      write("missile-hint",!missileTarget() ? targetHint : stats.credits < stats.missileCost ?
+        "Need "+Math.ceil(stats.missileCost-stats.credits)+" more credits to strike "+target.name+"." :
+        source.name+" → "+target.name+" · "+number(target.units)+" defenders"+(number(target.wall) ? " · "+target.wall+" wall" : "")+".")
     }
-    if (battle.isOpen("upgrades")) renderUpgrades(stats)
+    if (battle.isOpen("upgrades")) renderUpgrades(stats,upgradeCounts)
     syncButtons()
   }
   function half(available) { return available ? Math.max(1,Math.floor(available/2)) : 0 }
@@ -920,9 +983,10 @@
       for (const b of byId("orders-pane").querySelectorAll(".batch-actions button")) {
         b.disabled = locked || b.hidden || b.parentElement.hidden
       }
-      const cannotSend = locked || !selectedTo || !number(node(selectedFrom)?.units)
+      const cannotSend = locked || !canSend()
       byId("send-half").disabled = cannotSend
       byId("send-all").disabled = cannotSend
+      byId("quick-send").disabled = cannotSend
       byId("train").disabled = locked || state.private.credits < state.private.trainCost
       byId("ping").disabled = locked || !node(selectedTo || selectedFrom)
       byId("missile").disabled = locked || !combatAvailable() || !missileTarget() || state.private.credits < state.private.missileCost
@@ -1002,14 +1066,19 @@
     turretSite = event.target.value || null
     renderOrders()
   })
+  function canSend() {
+    const source = node(selectedFrom), target = node(selectedTo)
+    return canOrder() && source?.owner===me() && number(source.units)>0 && legalTarget(target) && target.id!==source.id
+  }
   function send(useHalf) {
+    if (busy || !connected || !canSend()) return
     const units = number(node(selectedFrom)?.units)
     const amount = useHalf ? half(units) : units
-    if (!amount || !selectedTo) return
     const target = node(selectedTo)
     perform("/api/command",{type:"send",from:selectedFrom,to:selectedTo,amount},
-      () => notify(amount+" "+(amount===1 ? "squad" : "squads")+" moving to "+target.name+"."))
+      () => notify(squadCount(amount)+" moving to "+target.name+"."))
   }
+  byId("quick-send").addEventListener("click",() => send(true))
   byId("send-half").addEventListener("click",() => send(true))
   byId("send-all").addEventListener("click",() => send(false))
   byId("ping").addEventListener("click",() => perform("/api/command",{type:"ping",to:selectedTo || selectedFrom},() => notify("Ping sent to the table.")))
@@ -1021,7 +1090,8 @@
     if (stats.credits < batches*(isTrain ? stats.trainCost : stats.missileCost)) return
     const order = isTrain ? {type:"train"} : {type:"missile",from:selectedFrom,to:selectedTo}
     if (batches !== 1) order.batches = batches
-    const message = isTrain ? (stats.trainSize*batches)+" squads trained at your base." :
+    const home = node(state.match.players.find(player => player.id===me())?.home)
+    const message = isTrain ? squadCount(stats.trainSize*batches)+" trained at "+(home?.name || "your base")+"." :
       (batches===1 ? "Missile launched" : batches+" missiles launched")+" toward "+node(selectedTo).name+"."
     perform("/api/command",order,() => notify(message))
   }
@@ -1048,12 +1118,32 @@
     if (!turretResearch[branch] || !canOrder() || !site?.turret || site.owner !== me() || site.turretUpgrade) return
     perform("/api/command",{type:"upgrade-turret",node:site.id,branch},() => notify(turretResearch[branch].name+" installed at "+site.name+"."))
   })
-  byId("combat-shortcut").addEventListener("click",() => {
-    const combat = byId("upgrades")
-    combat.focus({preventScroll:true})
-    combat.scrollIntoView({block:"start",inline:"nearest"})
+  function chooseUpgradeSection(tab) {
+    if (!canOrder() || !tab || tab.hidden) return
+    preferredUpgradeSection = tab.dataset.upgradeSection
+    try { storage?.setItem(storagePrefix+"upgradeSection",preferredUpgradeSection) } catch {}
+    renderOrders()
+  }
+  byId("upgrades-pane").addEventListener("keydown",event => {
+    const tab = event.target.closest("[data-upgrade-section]")
+    if (!tab || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return
+    const tabs = [...tab.parentElement.querySelectorAll("[data-upgrade-section]")].filter(t=>!t.hidden)
+    const index = tabs.indexOf(tab)
+    let next
+    switch (event.key) {
+      case "ArrowLeft": next = tabs[(index+tabs.length-1)%tabs.length]; break
+      case "ArrowRight": next = tabs[(index+1)%tabs.length]; break
+      case "Home": next = tabs[0]; break
+      case "End": next = tabs[tabs.length-1]; break
+      default: return
+    }
+    event.preventDefault()
+    chooseUpgradeSection(next)
+    next.focus({preventScroll:true})
   })
   byId("upgrades-pane").addEventListener("click",event => {
+    const tab = event.target.closest("[data-upgrade-section]")
+    if (tab) { chooseUpgradeSection(tab); return }
     const branch = event.target.closest("[data-upgrade]")?.dataset.upgrade
     if (branch && canOrder() && upgradePrice(state.private,branch) != null) {
       perform("/api/command",{type:"upgrade",branch},() => notify(branch === "rigs" ? "Mining rig purchased." : techNames[branch]+" upgraded."))
